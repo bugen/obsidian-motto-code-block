@@ -108,7 +108,7 @@ class HippoSpeech {
     this.nextTimer = this.window.setTimeout(() => {
       this.nextTimer = undefined;
       if (!this.button.isConnected) { this.destroy(); return; }
-      if (this.available() && !this.output?.open) this.show(this.farm ? 'Tap to hip-po!' : 'Tap my hip-po!', 'prompt');
+      if (this.available() && !this.output?.open) this.show('Tap my hip-po!', 'prompt');
       this.sync();
     }, delay);
   }

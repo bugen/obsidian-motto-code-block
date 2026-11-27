@@ -106,9 +106,9 @@ describe('reading mode headers', () => {
     const bubble = () => document.querySelector('.motto-hippo-speech');
     await vi.advanceTimersByTimeAsync(5_000);
     expect(document.querySelectorAll('.motto-hippo-speech')).toHaveLength(1);
-    expect(bubble()?.textContent).toBe('Tap to hip-po!');
+    expect(bubble()?.textContent).toBe('Tap my hip-po!');
     buttons.find((button) => !('mottoHippoSpeaking' in button.dataset))!.click();
-    expect(bubble()?.textContent).toBe('Tap to hip-po!');
+    expect(bubble()?.textContent).toBe('Tap my hip-po!');
     buttons.find((button) => 'mottoHippoSpeaking' in button.dataset)!.click();
     expect(bubble()?.textContent).toBe('You rang?');
   });
@@ -128,7 +128,7 @@ describe('reading mode headers', () => {
     const bubble = () => document.querySelector<HTMLElement>('.motto-hippo-speech');
     const color = () => bubble()?.style.getPropertyValue('--motto-hippo-bubble-color');
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(bubble()?.textContent).toBe('Tap to hip-po!');
+    expect(bubble()?.textContent).toBe('Tap my hip-po!');
     expect(color()).toBe(buttons[0]!.style.color);
     const previous = color();
     buttons[0]!.click();
