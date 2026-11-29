@@ -41,6 +41,7 @@ type DeleteBlock = (view: EditorView, from: number, scope: 'block' | 'output' | 
 type GetSessionActions = (view: EditorView, from: number) => SessionMenuActions | undefined;
 const deleteBlockLabel = 'Delete command block and its output';
 const applyPromptEvent = 'motto.apply-session-prompt';
+const insertCommandBodyEvent = 'input.motto.insert-command-body';
 const editorSessionMenus = new WeakMap<HTMLElement, { menu: SessionMenu; controls: HTMLElement }>();
 
 function mountSessionMenu(
@@ -212,7 +213,7 @@ class ExpandWidget extends WidgetType {
 
 interface EmptyCommandControls {
   editAt?: number;
-  remove?: DeleteTerminalBlock;
+  fallback?: { prefix: string; remove?: DeleteTerminalBlock };
 }
 
 function promptWidthProperty(from: number): string {
@@ -346,8 +347,8 @@ class CommandWidget extends WidgetType {
       (!parts || parts.every((part, i) => part.field === otherParts?.[i]?.field && part.text === otherParts?.[i]?.text)) &&
       this.prompt.tooltip === other.prompt.tooltip &&
       this.output === other.output && this.emptyControls?.editAt === other.emptyControls?.editAt &&
-      this.emptyControls?.remove === other.emptyControls?.remove &&
-      Boolean(this.emptyControls) === Boolean(other.emptyControls) && this.menu === other.menu;
+      this.emptyControls?.fallback?.prefix === other.emptyControls?.fallback?.prefix &&
+      this.emptyControls?.fallback?.remove === other.emptyControls?.fallback?.remove && this.menu === other.menu;
   }
 
   override eq(other: CommandWidget): boolean {
@@ -367,7 +368,7 @@ class CommandWidget extends WidgetType {
     const marker = createEl(document, 'span');
     marker.className = 'motto-command-marker';
     marker.contentEditable = 'false';
-    if (this.text !== null) {
+    if (this.text) {
       marker.append(commandPrompt(document, this.prompt, () => {
         const from = view.state.doc.lineAt(view.posAtDOM(marker)).from;
         const line = marker.closest('.cm-line');
@@ -377,14 +378,29 @@ class CommandWidget extends WidgetType {
             (whiteSpace ? whiteSpace !== 'pre' && whiteSpace !== 'nowrap' : view.lineWrapping));
         view.dispatch({ effects: changeCommandWrap.of({ from, wrap: !wrapping }) });
       }));
-    } else if (this.emptyControls) {
+    } else if (this.text === '') {
       marker.append(commandPrompt(document, this.prompt));
     }
-    const tools = commandTools(document, this.emptyControls ? '' : this.text, this.open, this.styles, this.output ? () => {
+    const tools = commandTools(document, this.text, this.open, this.styles, this.output ? () => {
       dispatchFoldClick(view, this.from, changeOutput.of({ from: this.from, action: 'toggle' }));
     } : undefined, this.tapMyHippo, this.partial);
     marker.append(tools);
-    if (!this.emptyControls) {
+    const editAt = this.emptyControls?.editAt;
+    const fallback = this.emptyControls?.fallback;
+    if (editAt !== undefined) tools.prepend(terminalEditButton(document, 'Edit command source', () => {
+      if (!fallback) {
+        view.dispatch({ selection: { anchor: editAt }, scrollIntoView: true });
+      } else {
+        view.dispatch({
+          changes: { from: editAt, insert: fallback.prefix + view.state.lineBreak },
+          selection: { anchor: editAt + fallback.prefix.length },
+          scrollIntoView: true,
+          userEvent: insertCommandBodyEvent,
+        });
+      }
+      view.focus();
+    }));
+    if (!fallback) {
       if (this.menu) mountSessionMenu(marker, tools, view, this.from, this.menu);
       return marker;
     }
@@ -395,11 +411,7 @@ class CommandWidget extends WidgetType {
     row.style.cssText = commandPromptStyle(this.prompt, this.from);
     row.append(marker);
     if (this.prompt.inlineContext) row.append(promptRuler(document, this.prompt, this.from));
-    const { editAt, remove } = this.emptyControls;
-    if (editAt !== undefined) tools.prepend(terminalEditButton(document, 'Edit command source', () => {
-      view.dispatch({ selection: { anchor: editAt } });
-      view.focus();
-    }));
+    const { remove } = fallback;
     if (remove) {
       row.classList.add('motto-command-delete-anchor');
       row.append(terminalDeleteButton(document, deleteBlockLabel, () => { remove(view, this.from, 'block'); }));
@@ -734,18 +746,24 @@ function decorate(
       const outputPreview = output && outputState && !editingOutput ? outputPreviewLineCount(output, outputState) : undefined;
       const partialOutput = open && outputPreview !== undefined;
       const count = preview ?? block.lineCount;
-      const emptyPreview = output !== undefined && commands.length === 0 &&
+      const emptyCommand = output !== undefined && commands.length === 0;
+      const emptyBodyLine = emptyCommand && block.lineCount > 0;
+      const emptyPreview = emptyCommand && block.lineCount === 0 &&
         !insideOutput(block, state, block.from + 1);
+      // Reuse the normal command-row decorations when a real body line is available.
+      if (emptyBodyLine) commands.push({ from: 0, to: 0, startLine: 0, endLine: 0 });
       const first = commands[0];
       const firstVisible = first !== undefined && first.startLine < count;
       if (emptyPreview) {
-        // Exclude the opening boundary so toggling the output does not reveal the empty command's fences.
-        const editAt = block.lineCount === 0 ? state.doc.line(block.startLine + 1).to : bodyStart(block, state);
+        const closing = state.doc.line(block.startLine + 2);
         decorations.push(Decoration.replace({
-          block: true, widget: new CommandWidget(block.from, null, prompt, true, open, partialOutput,
+          block: true, widget: new CommandWidget(block.from, '', prompt, true, open, partialOutput,
             settings.outputToggleStyles, settings.tapMyHippo, {
-              ...(!state.readOnly ? { editAt } : {}),
-              ...(canRemoveBlock ? { remove } : {}),
+              ...(!state.readOnly ? { editAt: closing.from } : {}),
+              fallback: {
+                prefix: /^[ \t>]*/u.exec(closing.text)![0],
+                ...(canRemoveBlock ? { remove } : {}),
+              },
             }, menu),
         }).range(block.from, block.to));
       } else {
@@ -765,6 +783,7 @@ function decorate(
       }
       const promptWidth = commandPromptStyle(prompt, block.from);
       const lastCommand = commands[commands.length - 1];
+      const outputToolsWidth = emptyBodyLine && !state.readOnly ? '100px' : '68px';
       let commandIndex = 0;
       let command: CommandRange | undefined = commands[0];
       let wrap: boolean | undefined;
@@ -780,9 +799,9 @@ function decorate(
           class: `motto-command-line${wrap === undefined ? '' : wrap ? ' motto-command-wrap' : ' motto-command-nowrap'}` +
             (menu && first?.startLine === line ? ' motto-command-menu-line' : '') +
             (withToggle ? ` ${outputToggleClasses(settings.outputToggleStyles)}` : ''),
-          style: `${promptWidth}--motto-command-tools-width: ${withToggle ? '68px' : '36px'}`,
+          style: `${promptWidth}--motto-command-tools-width: ${withToggle ? outputToolsWidth : '36px'}`,
         } }).range(from));
-        if (prompt.inlineContext && !emptyPreview) {
+        if (prompt.inlineContext) {
           decorations.push(Decoration.widget({
             widget: new PromptRulerWidget(prompt, block.from), side: -2,
           }).range(from));
@@ -799,12 +818,14 @@ function decorate(
             class: `motto-command-gap motto-command-spacing-${settings.commandSpacing}`,
           }).range(state.doc.line(block.startLine + command.endLine + 2).from));
         }
+        const line = state.doc.line(block.startLine + command.startLine + 2);
         decorations.push(Decoration.widget({
           widget: new CommandWidget(block.from, block.text.slice(command.from, command.to), prompt,
             output !== undefined && index === commands.length - 1 && command.endLine < count, open, partialOutput,
-            settings.outputToggleStyles, settings.tapMyHippo, undefined, index === 0 ? menu : undefined),
+            settings.outputToggleStyles, settings.tapMyHippo,
+            emptyBodyLine && !state.readOnly ? { editAt: line.to } : undefined, index === 0 ? menu : undefined),
           side: -1,
-        }).range(state.doc.line(block.startLine + command.startLine + 2).from));
+        }).range(line.from));
       }
       if (output) {
         if (!open || preview !== undefined) {
@@ -941,7 +962,8 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
       const folds = foldedBlocks(visibleBlocks, settings, transaction.state, overrides);
       const mappedOutputs = new Map<number, OutputState>();
       const pendingOutputResets = new Set<number>();
-      const compareSource = transaction.docChanged && !transaction.isUserEvent(applyPromptEvent);
+      const compareSource = transaction.docChanged &&
+        !transaction.isUserEvent(applyPromptEvent) && !transaction.isUserEvent(insertCommandBodyEvent);
       const changed = (before: CodeBlock, after: CodeBlock) => compareSource &&
         transaction.changes.touchesRange(before.from, before.to) &&
         transaction.startState.doc.sliceString(before.from, before.to) !== transaction.state.doc.sliceString(after.from, after.to);

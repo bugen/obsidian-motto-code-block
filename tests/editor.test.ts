@@ -405,6 +405,8 @@ describe('live preview headers', () => {
 
   it.each([
     ['```bash cmd\n```', '.motto-command-start'],
+    ['```bash cmd\n```\n```ansi\n/work\n```', '.motto-command-empty-line'],
+    ['```bash cmd\n\n```\n```ansi\n/work\n```', '.cm-line.motto-command-line'],
     ['```bash cmd fold\npwd\n```\n```ansi\n/work\n```', '.motto-command-header'],
   ])('allows removing an empty or folded command block', (doc, anchor) => {
     const { view } = fixture(true, `Intro\n\n${doc}\n\nTail\n`);
@@ -1385,33 +1387,44 @@ describe('live preview headers', () => {
     }
   });
 
-  it.each(['', '\n'])('hides the empty command fences until the command is edited (%j blank body)', (body) => {
-    const info = '```bash cmd prompt-text:"demo@node:~$" prompt-display:hide';
-    const doc = `Intro\n\n${info}\n${body}\`\`\`\n\`\`\`plaintext\nlogout\n\`\`\`\n\nTail`;
+  it.each([
+    ['', false], ['', true], ['> ', false], ['> ', true], ['  ', false], ['  ', true],
+  ] as const)('opens an editable line inside the empty command fence (%j prefix, existing body=%s)', (prefix, hasBody) => {
+    const info = `${prefix}\`\`\`bash cmd prompt-text:"demo@node:~$" prompt-display:hide`;
+    const body = hasBody ? `${prefix}\n` : '';
+    const command = `${info}\n${body}${prefix}\`\`\``;
+    const intro = prefix === '  ' ? 'Intro\n\n- Item\n' : 'Intro\n\n';
+    const doc = `${intro}${command}\n${prefix}\`\`\`plaintext\n${prefix}logout\n${prefix}\`\`\`\n\nTail`;
     const { view } = fixture(true, doc);
-    const row = () => view.contentDOM.querySelector('.motto-command-empty-line');
-    const edit = () => row()?.querySelector<HTMLButtonElement>('[aria-label="Edit command source"]');
-    const sourceVisible = () => view.contentDOM.textContent?.includes(info);
+    const edit = () => view.contentDOM.querySelector<HTMLButtonElement>('[aria-label="Edit command source"]');
+    const row = () => edit()?.closest('.motto-command-line');
+    expect(row()?.matches('.motto-command-empty-line')).toBe(!hasBody);
+    expect(row()?.matches('.cm-line')).toBe(hasBody);
     expect(row()?.querySelector('.motto-command-prompt')?.textContent).toBe('$');
-    expect(sourceVisible()).toBe(false);
-    expect(view.contentDOM.textContent).not.toContain('```');
-    expect(row()?.querySelector('button.motto-terminal-delete')).not.toBeNull();
+    expect(row()?.querySelector(':scope > [aria-label="Delete command block and its output"]')).not.toBeNull();
+    expect(row()?.querySelector('.motto-command-tools .motto-terminal-delete')).toBeNull();
     const toggle = row()!.querySelector<HTMLButtonElement>('.motto-output-toggle')!;
     const copy = toggle.nextElementSibling;
     expect(copy?.matches('button.motto-command-copy:disabled')).toBe(true);
     expect(copy?.querySelector('[data-icon="copy"]')).not.toBeNull();
     toggle.click();
     expect(view.contentDOM.querySelector('.motto-command-output code')?.textContent).toBe('logout');
-    expect(sourceVisible()).toBe(false);
+    expect(view.state.doc.toString()).toBe(doc);
 
     edit()!.click();
-    expect(row()).toBeNull();
-    expect(sourceVisible()).toBe(true);
-    expect(view.state.doc.toString()).toBe(doc);
+    expect(row()?.matches('.cm-line')).toBe(true);
+    expect(view.contentDOM.querySelector('.motto-command-empty-line')).toBeNull();
+    expect(view.contentDOM.querySelector('.motto-command-output code')?.textContent).toBe('logout');
+    const editable = doc.replace(command, `${info}\n${prefix}\n${prefix}\`\`\``);
+    expect(view.state.doc.toString()).toBe(editable);
+    const bodyLine = view.state.doc.line(intro.split('\n').length + 1);
+    expect(bodyLine.text).toBe(prefix);
+    expect(view.state.selection.main.head).toBe(bodyLine.to);
     view.dispatch({ selection: { anchor: 0 } });
-    expect(sourceVisible()).toBe(false);
+    expect(row()?.matches('.cm-line')).toBe(true);
     edit()!.click();
-    view.dispatch(view.state.replaceSelection(body ? 'pwd' : '\npwd'));
+    view.dispatch(view.state.replaceSelection('pwd'));
+    expect(view.state.doc.toString()).toBe(editable.replace(`${info}\n${prefix}\n`, `${info}\n${prefix}pwd\n`));
     expect(view.contentDOM.querySelector('.motto-command-line')?.textContent).toContain('pwd');
     expect(view.contentDOM.querySelector<HTMLButtonElement>('.motto-command-line .motto-command-copy')?.disabled).toBe(false);
     expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();

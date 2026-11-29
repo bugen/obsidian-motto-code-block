@@ -197,10 +197,10 @@ describe('terminal transcript parsing', () => {
     const { blocks, diagnostics } = parseCodeBlocks(formatTerminalTranscript(parsed, keepAnsi));
     expect(diagnostics).toEqual([]);
     expect(blocks.filter((block) => block.terminal).map((block) => [
-      block.text, block.terminal?.promptText, block.terminal?.output?.language, block.terminal?.output?.text,
+      block.text, block.lineCount, block.terminal?.promptText, block.terminal?.output?.language, block.terminal?.output?.text,
     ])).toEqual([
-      ['qstat', prompt, keepAnsi ? 'ansi' : 'plaintext', 'job-ID  name\n    42  demo'],
-      ['', prompt, keepAnsi ? 'ansi' : 'plaintext', keepAnsi ? String.raw`\x1B[32mlogout\x1B[0m` : 'logout'],
+      ['qstat', 1, prompt, keepAnsi ? 'ansi' : 'plaintext', 'job-ID  name\n    42  demo'],
+      ['\n', 1, prompt, keepAnsi ? 'ansi' : 'plaintext', keepAnsi ? String.raw`\x1B[32mlogout\x1B[0m` : 'logout'],
     ]);
   });
 

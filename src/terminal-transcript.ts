@@ -87,7 +87,7 @@ function fence(info: string, body: string): string {
   const tilde = info.includes('`');
   for (const match of body.matchAll(tilde ? /~{3,}/g : /`{3,}/g)) length = Math.max(length, match[0].length + 1);
   const mark = (tilde ? '~' : '`').repeat(length);
-  return `${mark}${info}\n${body ? `${body}\n` : ''}${mark}`;
+  return `${mark}${info}\n${body}\n${mark}`;
 }
 
 export function formatTerminalTranscript(entries: readonly TranscriptEntry[], keepAnsi: boolean): string {
