@@ -777,6 +777,36 @@ describe('live preview headers', () => {
     expect(lines()[1]?.classList.contains('motto-command-nowrap')).toBe(true);
   });
 
+  it('sizes wrapping overrides to the editor only while their command rows are shown', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    document.head.append(style);
+    try {
+      const { view } = fixture(true, 'Intro\n\n```sh cmd title:Terminal\npwd\n```');
+      const sourceView = document.createElement('div');
+      sourceView.className = 'markdown-source-view mod-cm6';
+      view.dom.before(sourceView);
+      sourceView.append(view.dom);
+      const containerType = () => getComputedStyle(view.scrollDOM).getPropertyValue('container-type');
+      const toggleWrap = () => view.dom.querySelector<HTMLButtonElement>('.motto-command-prompt')!.click();
+      const fold = () => view.dom.querySelector<HTMLButtonElement>('.motto-header-toggle')!.click();
+
+      expect(containerType()).not.toBe('inline-size');
+      toggleWrap();
+      expect(containerType()).toBe('inline-size');
+      toggleWrap();
+      expect(containerType()).toBe('inline-size');
+      fold();
+      expect(containerType()).not.toBe('inline-size');
+      fold();
+      expect(containerType()).toBe('inline-size');
+      view.dispatch({ effects: setLivePreview.of(false) });
+      expect(containerType()).not.toBe('inline-size');
+    } finally {
+      style.remove();
+    }
+  });
+
   it('spaces only visible command boundaries and preserves continuations, copies and output focus on refresh', () => {
     const commands = 'printf \\\n  "hello"\npwd\nwhoami';
     const doc = `Intro\n\n\`\`\`bash cmd\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;

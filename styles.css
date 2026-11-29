@@ -1254,7 +1254,7 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   padding-inline-end: calc(var(--motto-command-tools-width, 36px) + var(--motto-output-toggle-extra-width, 0px) + var(--motto-session-menu-width, 0px));
 }
 
-.markdown-source-view.mod-cm6 .cm-scroller:has(.cm-content > :is(.motto-command-wrap, .motto-command-nowrap)) {
+.markdown-source-view.mod-cm6 .motto-command-wrap-overrides > .cm-scroller {
   container-type: inline-size;
 }
 

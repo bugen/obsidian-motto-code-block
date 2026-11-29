@@ -27,6 +27,7 @@ interface HeaderState {
   commandWraps: Map<number, boolean>;
   decorations: DecorationSet;
   commandScrolls: DecorationSet;
+  hasCommandWrapOverrides: boolean;
 }
 
 const toggleFold = StateEffect.define<number>();
@@ -683,9 +684,10 @@ function decorate(
   blocks: CodeBlock[], settings: MottoSettings, folds: Map<number, FoldState>, state: EditorState,
   outputs: Map<number, OutputState>, ansiEditing: Set<number>, commandWraps: Map<number, boolean>,
   sessionPrompts: Map<number, SessionPromptMode>, remove: DeleteBlock, getSessionActions: GetSessionActions,
-): Pick<HeaderState, 'decorations' | 'commandScrolls'> {
+): Pick<HeaderState, 'decorations' | 'commandScrolls' | 'hasCommandWrapOverrides'> {
   const decorations: Range<Decoration>[] = [];
   const commandScrolls: Range<Decoration>[] = [];
+  let hasCommandWrapOverrides = false;
   for (const block of blocks) {
     if (isHippoBlock(block)) {
       if (state.readOnly || !insideOutput(block, state)) {
@@ -793,7 +795,10 @@ function decorate(
           command = commands[++commandIndex];
           wrap = undefined;
         }
-        if (command?.startLine === line) wrap = commandWraps.get(from);
+        if (command?.startLine === line) {
+          wrap = commandWraps.get(from);
+          if (wrap !== undefined) hasCommandWrapOverrides = true;
+        }
         const withToggle = output !== undefined && lastCommand?.startLine === line && lastCommand.endLine < count;
         decorations.push(Decoration.line({ attributes: {
           class: `motto-command-line${wrap === undefined ? '' : wrap ? ' motto-command-wrap' : ' motto-command-nowrap'}` +
@@ -853,6 +858,7 @@ function decorate(
   return {
     decorations: Decoration.set(decorations, true),
     commandScrolls: Decoration.set(commandScrolls, true),
+    hasCommandWrapOverrides,
   };
 }
 
@@ -1038,6 +1044,8 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
       EditorView.decorations.from(field, (value) => value.decorations),
       // Keep the scroll container outside syntax marks, including in older CodeMirror hosts.
       Prec.lowest((EditorView.outerDecorations ?? EditorView.decorations).from(field, (value) => value.commandScrolls)),
+      EditorView.editorAttributes.from(field, (value) => value.hasCommandWrapOverrides
+        ? { class: 'motto-command-wrap-overrides' } : {}),
     ],
   });
   function getSessionActions(view: EditorView, from: number): SessionMenuActions | undefined {
