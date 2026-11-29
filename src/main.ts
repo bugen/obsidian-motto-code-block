@@ -5,7 +5,8 @@ import { insertHippo } from './hippo-block';
 import { ReadingHeaders } from './reading';
 import { parseSettings, type MottoSettings } from './settings';
 import { MottoSettingsTab } from './settings-tab';
-import { pasteTerminalTranscript } from './terminal-paste';
+import { pasteTerminalTranscript, type ChooseTerminalPasteStart, type TerminalPasteOptions } from './terminal-paste';
+import { TerminalPasteModal } from './terminal-paste-modal';
 
 const noteFoldCommands: Record<NoteFoldAction, string> = {
   'fold-blocks': 'Fold all code blocks',
@@ -104,29 +105,52 @@ export default class MottoCodeBlockPlugin extends Plugin {
         },
       });
     }
-    for (const shell of ['auto', 'bash', 'powershell'] as const) {
+    let pasteModal: TerminalPasteModal | undefined;
+    let pasteEnabled = true;
+    this.register(() => {
+      pasteEnabled = false;
+      pasteModal?.close();
+    });
+    const chooseStart: ChooseTerminalPasteStart = (lines, keepAnsi, missingPrompt) => new Promise((resolve) => {
+      pasteModal?.close();
+      const modal = new TerminalPasteModal(this.app, lines, keepAnsi, missingPrompt, (choice) => {
+        if (pasteModal === modal) pasteModal = undefined;
+        resolve(choice);
+      });
+      pasteModal = modal;
+      modal.open();
+    });
+    const addTerminalPaste = (id: string, name: string, options: TerminalPasteOptions) => {
+      this.addCommand({
+        id, name,
+        editorCheckCallback: (checking, editor, view) => {
+          if (!(view instanceof MarkdownView) || !view.file || view.getMode() !== 'source') return false;
+          if (!checking) {
+            const file = view.file;
+            const readClipboard = async () => {
+              const clipboard = view.containerEl.ownerDocument.defaultView?.navigator.clipboard;
+              if (!clipboard) throw new Error('Clipboard API is unavailable.');
+              return clipboard.readText();
+            };
+            const isCurrent = () => pasteEnabled && this.app.workspace.getActiveViewOfType(MarkdownView) === view &&
+              view.file === file && view.editor === editor && view.getMode() === 'source';
+            void pasteTerminalTranscript(editor, readClipboard, isCurrent, this.settings, options, chooseStart);
+          }
+          return true;
+        },
+      });
+    };
+    for (const mode of ['auto', 'bash', 'powershell'] as const) {
       for (const ansi of ['keep', 'strip'] as const) {
-        this.addCommand({
-          id: `paste-${shell === 'auto' ? '' : `${shell}-`}terminal-output-${ansi}-ansi`,
-          name: `Paste ${terminalPasteShells[shell]}terminal output (${ansi} ANSI)`,
-          editorCheckCallback: (checking, editor, view) => {
-            if (!(view instanceof MarkdownView) || !view.file || view.getMode() !== 'source') return false;
-            if (!checking) {
-              const file = view.file;
-              const readClipboard = async () => {
-                const clipboard = view.containerEl.ownerDocument.defaultView?.navigator.clipboard;
-                if (!clipboard) throw new Error('Clipboard API is unavailable.');
-                return clipboard.readText();
-              };
-              const isCurrent = () => this.app.workspace.getActiveViewOfType(MarkdownView) === view &&
-                view.file === file && view.getMode() === 'source';
-              void pasteTerminalTranscript(editor, readClipboard, isCurrent, this.settings, ansi === 'keep', shell);
-            }
-            return true;
-          },
-        });
+        addTerminalPaste(
+          `paste-${mode === 'auto' ? '' : `${mode}-`}terminal-output-${ansi}-ansi`,
+          `Paste ${terminalPasteShells[mode]}terminal output (${ansi} ANSI)`,
+          { mode, keepAnsi: ansi === 'keep' },
+        );
       }
     }
+    addTerminalPaste('paste-terminal-output-choose-start-line', 'Paste terminal output (interactive)',
+      { mode: 'auto', keepAnsi: true, alwaysConfirm: true });
     this.addSettingTab(new MottoSettingsTab(this.app, this));
   }
 

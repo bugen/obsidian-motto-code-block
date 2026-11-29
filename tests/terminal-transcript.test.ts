@@ -31,6 +31,54 @@ describe('terminal transcript parsing', () => {
     });
   });
 
+  it('recognizes prompts after Readline mode resets without attaching them as output to cd', () => {
+    const prompt = (cwd: string) => `\x1b[?2004h\x1b]0;demo@host: ${cwd}\x07\x1b[32mdemo@host\x1b[0m:${cwd}$`;
+    const reset = '\x1b[?2004l\r';
+    const files = '\x1b[34mfile.txt\x1b[0m';
+    const parsed = entries([
+      `${reset}${prompt('~')} cd work`,
+      `${reset}${prompt('~/work')} ls`,
+      `${reset}${files}`,
+      `${prompt('~/work')} cd ..`,
+      `${reset}${prompt('~')}${reset}\r`,
+    ].join('\r\n'));
+    expect(parsed.map(({ prompt, command, output }) => [prompt.context?.cwd, command, output])).toEqual([
+      ['~', 'cd work', []], ['~/work', 'ls', [files]], ['~/work', 'cd ..', []],
+    ]);
+  });
+
+  it.each([true, false])('omits blank-only output after clipboard newline normalization (keep ANSI=%s)', (keepAnsi) => {
+    const reset = '\x1b[?2004l\r';
+    const files = '\x1b[34mfile.txt\x1b[0m';
+    const clipboard = [
+      '$ cd work',
+      `${reset}\x1b[?2004h$ ls`,
+      `${reset}\r${files}`,
+      '  ',
+      '',
+      '$ cd ..',
+      `${reset}\x1b[0m`,
+    ].join('\r\n').replace(/\r\n?/gu, '\n') + '\n';
+    const markdown = formatTerminalTranscript(entries(clipboard), keepAnsi);
+    const { blocks } = parseCodeBlocks(markdown);
+    expect(blocks.filter((block) => block.terminal).map((block) => [
+      block.text, block.terminal?.output?.text,
+    ])).toEqual([
+      ['cd work', undefined],
+      ['ls', ['', '', keepAnsi ? String.raw`\x1B[34mfile.txt\x1B[0m` : 'file.txt', '  ', ''].join('\n')],
+      ['cd ..', undefined],
+    ]);
+  });
+
+  it('reconstructs the command echo after Readline deletes characters and keeps ANSI in the actual output', () => {
+    const parsed = entries([
+      '$ \x1b[31mcat\x1b[0m ' + '\b\x1b[K'.repeat(4) + 'batcxt\b \b\b\x1b[Kat example.txt',
+      '\x1b[34mexample\x1b[0m',
+      '$',
+    ].join('\n'));
+    expect(parsed[0]).toMatchObject({ command: 'batcat example.txt', output: ['\x1b[34mexample\x1b[0m'] });
+  });
+
   it('accepts contiguous anchors with variable decoration, but does not learn from approximate matches', () => {
     const parsed = entries([
       '~/projects/repo [main] $ pwd',

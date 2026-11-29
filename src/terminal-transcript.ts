@@ -1,4 +1,4 @@
-import { ansiText, encodeAnsiSource, trailingAnsiSgr } from './ansi-text';
+import { ansiText, encodeAnsiSource, normalizeTerminalLine, trailingAnsiSgr } from './ansi-text';
 import { continuesCommand, formatCommandPrompt } from './commands';
 import { createPromptDetector, type PromptDetector, type TranscriptPrompt } from './terminal-prompt';
 
@@ -11,11 +11,16 @@ export interface TranscriptEntry {
 export type TranscriptResult = { entries: TranscriptEntry[] } |
   { error: 'missing-prompt' | 'missing-command' | 'output-before-command' | 'all-commands-ignored' };
 
-export function parseTerminalTranscript(
-  text: string, detect: PromptDetector = createPromptDetector(), ignoredCommandSuffixes: readonly string[] = [],
-): TranscriptResult {
-  const lines = text.replaceAll('\r\n', '\n').split('\n');
+export function splitTerminalTranscript(text: string): string[] {
+  const lines = text.replace(/\r+\n/gu, '\n').split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
+  return lines.map(normalizeTerminalLine);
+}
+
+export function parseTerminalTranscript(
+  text: string | readonly string[], detect: PromptDetector = createPromptDetector(), ignoredCommandSuffixes: readonly string[] = [],
+): TranscriptResult {
+  const lines = typeof text === 'string' ? splitTerminalTranscript(text) : text;
   let lastCommandLine = lines[0] ?? '';
   const first = detect(ansiText(lastCommandLine), undefined);
   if (!first) return { error: 'missing-prompt' };
@@ -38,7 +43,7 @@ export function parseTerminalTranscript(
       ignored = true;
       return;
     }
-    entries.push({ prompt, command: text, output });
+    entries.push({ prompt, command: text, output: hasOutput ? output : [] });
   };
 
   for (let i = 1; i < lines.length; i++) {

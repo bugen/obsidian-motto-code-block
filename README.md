@@ -179,7 +179,7 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 
 ![Motto paste commands in the Obsidian command palette](./screenshots/command_pallet_paste.png)
 
-1. Copy the terminal transcript. **The first line must start with a prompt.**
+1. Copy the terminal transcript.
 2. In Live Preview or Source mode, place the cursor outside existing code blocks.
 3. In the command palette, run **Paste terminal output (keep ANSI)** or **Paste terminal output (strip ANSI)**.
 
@@ -204,9 +204,9 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 
 - **tmux:** Use [`capture-pane`](https://man.openbsd.org/tmux#capture-pane) instead of copy mode. For example, `tmux capture-pane -p -e -J -S 3 -E 12` prints only the fourth through thirteenth visible lines with ANSI styling. Use negative line numbers to reach scrollback.
 - **GNU Screen:** Start with [`screen -L -Logfile transcript.log`](https://www.gnu.org/software/screen/manual/html_node/Invoking-Screen.html), run your commands, then exit and copy the log. Logging captures new output only, not scrollback.
-- **`script`:** Record with [`script -q transcript.log`](https://keith.github.io/xcode-man-pages/script.1.html#q) on macOS or [`script transcript.log`](https://man7.org/linux/man-pages/man1/script.1.html) on Linux. Type `exit` to stop and remove any log markers before copying.
+- **`script`:** Record with [`script -q transcript.log`](https://keith.github.io/xcode-man-pages/script.1.html#q) on macOS or [`script transcript.log`](https://man7.org/linux/man-pages/man1/script.1.html) on Linux. Type `exit` to stop, then copy the log.
 
-Copy the raw log directly so the ANSI sequences stay intact. Make sure the log starts at the first prompt.
+Copy the raw log directly to preserve ANSI styling.
 
 - **macOS:** `pbcopy < transcript.log`
 - **Linux (Wayland):** `wl-copy --type text/plain < transcript.log`
@@ -214,6 +214,9 @@ Copy the raw log directly so the ANSI sequences stay intact. Make sure the log s
 
 > [!TIP]
 > For tmux, pipe the capture directly instead of reading from a file. For example: `tmux capture-pane -p -e -J -S 3 -E 12 | pbcopy`.
+
+> [!TIP]
+> If the first line of the copied transcript doesn't start with a terminal prompt, a dialog opens when you paste. Select the line with the first prompt to start pasting from there.
 
 ## Code block parameter reference
 
@@ -283,6 +286,7 @@ These commands insert editable Markdown in Live Preview or Source mode.
 | --- | --- |
 | Paste terminal output (keep ANSI) | Detect the shell automatically and preserve ANSI colors and styles. |
 | Paste terminal output (strip ANSI) | Detect the shell automatically and paste plain output. |
+| Paste terminal output (interactive) | Always preview the transcript and choose where to start and whether to keep ANSI. |
 | Paste Bash terminal output (keep ANSI) | Use Bash-style prompt detection and preserve ANSI colors and styles. |
 | Paste Bash terminal output (strip ANSI) | Use Bash-style prompt detection and paste plain output. |
 | Paste PowerShell terminal output (keep ANSI) | Use PowerShell prompt detection and preserve ANSI colors and styles. |

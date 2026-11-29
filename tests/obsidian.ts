@@ -73,7 +73,7 @@ export function setTooltip(element: HTMLElement, tooltip: string): void {
 
 class MenuItem {
   title = '';
-  label?: DocumentFragment;
+  label: DocumentFragment | undefined;
   disabled = false;
   checked = false;
   click?: () => void;
@@ -138,6 +138,30 @@ export class App {}
 export class MarkdownView {}
 export class Plugin {}
 export class TFile {}
+
+export class Modal {
+  static active: Modal | undefined;
+  readonly modalEl = document.createElement('div');
+  readonly titleEl = this.modalEl.createDiv();
+  readonly contentEl = this.modalEl.createDiv();
+
+  setTitle(title: string): this { this.titleEl.textContent = title; return this; }
+
+  open(): void {
+    Modal.active = this;
+    document.body.append(this.modalEl);
+    this.onOpen();
+  }
+
+  close(): void {
+    if (Modal.active === this) Modal.active = undefined;
+    this.modalEl.remove();
+    this.onClose();
+  }
+
+  onOpen(): void {}
+  onClose(): void {}
+}
 
 export function requireApiVersion(): boolean {
   return true;
@@ -216,6 +240,11 @@ class ToggleControl {
     this.toggleEl.addEventListener('change', () => { void callback(this.toggleEl.checked); });
     return this;
   }
+}
+
+export class ToggleComponent extends ToggleControl {
+  getValue(): boolean { return this.toggleEl.checked; }
+  onClick(): void { this.toggleEl.click(); }
 }
 
 class DropdownControl {
