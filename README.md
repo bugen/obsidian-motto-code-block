@@ -191,7 +191,7 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 > [!NOTE]
 > In most terminal apps, standard copy leaves out ANSI escape sequences. Only some terminals offer a way to copy text with those sequences intact.
 
-#### Method 1: Copy with ANSI from a terminal app
+#### Method 1: Use a terminal app that supports copying with ANSI
 
 - **Windows Terminal:** Set `"withControlSequences": true` on the [Copy action](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#copy).
 - **iTerm2:** Choose **Edit > Copy with Control Sequences**.
