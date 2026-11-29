@@ -1,177 +1,307 @@
 # Obsidian Motto Code Block
 
+![Command Block with terminal output](./screenshots/command_block_figlet.png)
 
-![command_block_figlet](./screenshots/command_block_figlet.png)
+Motto Code Block enhances the look of code blocks in Obsidian and displays terminal transcripts in a compact layout with ANSI colors and collapsible output.
 
+## Key feature demos
 
-Motto Code Block makes code blocks easier to read in Obsidian with theme-aware headers, line numbers, and folding. It also displays shell commands and their output in a terminal-style layout.
+<video src="https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01" controls></video>
+
+[Watch the terminal output paste demo (MP4, 1 MB)](./screenshots/terminal_output_paste_demo.mp4)
 
 ## Features
 
-- Code block headers with language icons and custom titles.
-- Line numbers, folding, and partial previews.
-- ⭐ **Command Block** - Terminal-style command blocks with collapsible output.
-- ANSI colors for terminal output.
-- One-click copying for code, commands, and output.
-- Theme-aware styling in Live Preview and Reading view.
+- [Code block enhancements](#code-block-enhancements): Add headers, line numbers, and folding.
+- [ANSI block](#ansi-block): Display terminal colors and styles.
+- [Command Block](#command-block): Display commands and their collapsible output.
+- [Session of Command Blocks](#session-of-command-blocks): Manage consecutive Command Blocks together.
+- [Terminal output paste](#terminal-output-paste): Turn a copied transcript into editable Markdown.
 
+References:
+
+- [Code block parameter reference](#code-block-parameter-reference): Look up supported code block options.
+- [Obsidian commands](#obsidian-commands): Find the plugin's command palette actions.
 
 ## Code block enhancements
 
-Code blocks adapt to your active Obsidian theme's colors and styling, in both light and dark modes.
+### Header: title, icon, and language
 
-| Light mode | Dark mode |
-| --- | --- |
-| ![Code block in light mode](./screenshots/cowsay_light.png) | ![Code block in dark mode](./screenshots/cowsay_dark.png) |
+````markdown
+```python file:hello.py
+print("Hello, Obsidian!")
+```
+````
 
-- **Headers** display language icons, language names, and optional custom titles. By default, they appear only when supported options such as `title:` or `file:` are present. Set **Header display** to **Always** in settings to show them on all eligible blocks.
-- **Line numbers** make code easier to follow, while preserving existing line wrapping.
-- **Folding** keeps long blocks compact. Click the header to fold or expand a block, or use a partial preview to show only the first few lines. Click **Show all** to reveal the rest.
+![Example of a Python code block with a filename in its header](./screenshots/hello.png)
 
-![Code block with a partial preview](./screenshots/partial_preview.png)
+Headers show a language icon, a language label, and an optional title. Use `title:"My example"` for a custom title, `file:hello.py` for a filename, or `header-style:info` for an Obsidian callout color.
+
+> [!NOTE]
+> By default, a header appears automatically when you use an option such as `file`, `title`, or `fold`. You can change this behavior in the plugin settings.
+
+### Line numbers
+
+````markdown
+```python file:hello.py
+name = "Obsidian"
+print(f"Hello, {name}!")
+```
+````
+
+![Example of a Python code block with line numbers](./screenshots/hello_with_ln.png)
+
+By default, ordinary code blocks with two or more lines show line numbers. No options are needed.
+
+### Folding
+
+````markdown
+```json title:package.json expand:5
+{
+  "name": "obsidian-motto-code-block",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "...more lines": "..."
+}
+```
+````
+
+![Example of a partial preview with a Show all button](./screenshots/partial_preview_light.png)
+
+Use `fold` to start folded, `expand` (or `unfold`) to start fully expanded, or `expand:N` (or `unfold:N`) to show the first `N` lines. Click the header to fold or expand the block, or **Show all** to reveal the rest.
+
+## ANSI block
+
+````markdown
+```ansi title:"Text with ANSI color sequences"
+\x1B[31mRed\x1B[0m \x1B[32mGreen\x1B[0m \x1B[34mBlue\x1B[0m \x1B[36mCyan\x1B[0m \x1B[35mMagenta\x1B[0m
+```
+````
+
+![ANSI block displaying colored text](./screenshots/ansi.png)
+
+`ansi` blocks render terminal colors and styles. In Markdown, use `\xHH` for a control character and `\\` for a literal backslash, or use `ansi encoding:raw` for text with actual escape characters. A standalone ANSI block does not need a Command Block.
+
+> [!WARNING]
+> Pasting into an `ansi` block automatically escapes control characters and backslashes unless the block is in raw mode. If the pasted text is already escaped, `\x1B` becomes `\\x1B`, so the ANSI sequence is displayed as text instead of being applied.
 
 ## Command Block
 
-Command Block presents shell commands and their output in a terminal-style layout. Copy individual commands without prompts, show or hide output with a click, and display ANSI-colored output. Commands are displayed, not executed.
-
-The default **Command languages** are `sh`, `bash`, `zsh`, `csh`, `fish`, and `powershell`. To use another shell, add its fence name (such as `dash`) under **Command blocks → Command languages**, then use a fence like `dash cmd`. You do not need to add it to the general include list. The exclude list and `exclude` still take precedence.
-
-Click a command's prompt to toggle line wrapping for that command, including any continuation lines. With wrapping off, scroll horizontally to read long lines.
-
-Inline prompts use your theme's colors and distinguish the user, host, and working directory when recognized. Use **Editing theme** to set **Command blocks → Color inline prompts** separately for Light and Dark. Turn it off to use the same color throughout the prompt.
-`powershell` blocks keep the PowerShell icon, show `>` instead of `$` or `#`, and use a trailing backtick to continue a command on the next line.
-
-In Reading view, consecutive `cmd` blocks with no blank lines between them are displayed as one compact terminal session. Live Preview keeps them separate for editing. Each output still opens and closes independently. Insert a blank line after a command and its output to start a new session.
-
-In both views, use the two-line menu beside the first command to open or close all session outputs, restore their fence defaults, switch prompt display, or copy all commands without prompts or output. When space is tight, the icon moves next to the command controls. The prompt items change the display temporarily; in Live Preview, click the pencil next to a prompt item to apply it to the session's Markdown instead. Editing a command or its output resets only that pair's output visibility to its fence default.
-
-In Live Preview, use the trash icon next to the pencil to delete only the output. The trash icon on the left of the command deletes the whole command block and its paired output. Hover over the left gutter or first command line, or focus its controls, to reveal it. If the pane has no room in the gutter, the icon appears just inside the left edge without moving the block. Both actions can be undone with the editor's Undo command.
-
-![Command Block with shell commands and output](./screenshots/command_block_lvs.png)
-
-Standalone `ansi` blocks show the ANSI logo when their header and icons are enabled. In any `ansi` preview, the copy icon copies plain text; **RAW** copies the full text with ANSI escape sequences.
-
-In Markdown, `ansi` blocks use `\xHH` for control characters (for example, `\x1B[31m`) and `\\` for a literal backslash. Line breaks stay as-is. Pasting terminal output directly into an `ansi` block in Live Preview or Source mode applies this encoding automatically. Blocks containing actual control characters other than line breaks, or marked `ansi encoding:raw`, are read as raw and pasted into without conversion.
-
-## Command palette
-
-Search for **Motto Code Block** in the command palette. These display commands apply to the active note in Live Preview and Reading view without editing the note:
-
-- **Fold all code blocks** / **Expand all code blocks**: Change only blocks with headers, including Command Block bodies.
-- **Close all command outputs** / **Open all command outputs**: Change paired outputs even when their Command Blocks have no header. Opening also expands the parent Command Blocks and shows the full output.
-- **Reset block folding and output visibility**: Restore the defaults from the fence options and plugin settings.
-
-To paste a terminal session, copy the transcript starting with its first prompt. In Live Preview or Source mode, place the cursor outside existing code blocks and run **Paste terminal output (keep ANSI)** or **Paste terminal output (strip ANSI)**. Both create editable Markdown; the first stores ANSI output with escaped control characters in `ansi` blocks, and the second writes plain output in `plaintext` blocks. A later prompt with no command but with output, such as `logout` after Ctrl+D, becomes an empty Command Block with its own output. Its copy icon is disabled because there is no command to copy. In Live Preview, use the pencil on the prompt row to edit the empty command. A prompt with neither command nor output is omitted.
-
-**Keep ANSI** also preserves color and style codes at the end of a command line that apply to the following output.
-
-If automatic detection picks the wrong shell, use **Paste Bash terminal output** (shell prompts ending in `$`, `#`, or `%`) or **Paste PowerShell terminal output** (`>` prompts). Both are available with **keep ANSI** and **strip ANSI**. The detected prompt is saved with each command; hover over its symbol to see the full text.
-
-Under **Command blocks → Terminal prompt patterns**, common Bash, Zsh, and PowerShell patterns are enabled by default. Click **Add pattern** to enter a custom JavaScript regular expression, such as `^dev:[^$]+\$`. Match from the start through the final prompt symbol, but not the following space. Use the switch beside each pattern to enable or disable it. Custom patterns are tried before presets; automatic detection is still used if none match.
-
-Under **Command blocks → Ignored terminal command suffixes**, enter one literal string per line. Paste commands skip matching command entries and their output. The default `^C` skips canceled inputs such as `^C` and `cd ^C`; clear the setting to keep them.
-
-## Extended syntax
-
-Add options after the language name on the opening code fence. Quote values that contain spaces.
-
-| Option | Description |
-| --- | --- |
-| `title:"My code"` or `file:example.py` | Set the header title. |
-| `fold` / `expand` | Start folded / fully expanded. |
-| `expand:5` | Show a partial preview of the first five lines. |
-| `header-style:info` | Color the header using an Obsidian callout type. |
-| `cmd` | Render a fence listed in **Command languages** as a Command Block. |
-| `prompt:"user@host:~/project"` | Show the user, host, and working directory in a Command Block header. |
-| `prompt-text:"(PROD) [user@host ~]$"` | Use the literal prompt, including its final `$`, `#`, `%`, or `>`, instead of reconstructing it from the prompt fields. |
-| `prompt-display:inline` | Show the prompt on the command line instead of in the header. The prompt can use up to 40% of the row width; only the part before the prompt symbol is shortened. Hover over the symbol to see the full prompt. |
-| `prompt-display:hide` | Show only the prompt symbol on the command line. Hover over the symbol to see the full prompt above it. |
-| `user:`, `host:`, `cwd:` | Set the prompt fields individually. |
-| `exclude` | Disable this plugin's enhancements for the block. |
-
-For example, `file:manhattan_distance_contours.py` adds a file name to a Python block's header:
-
 ````markdown
-```python file:manhattan_distance_contours.py
-size_x, size_y = 15, 9
-chars = "\u2588\u2593\u2592\u2591\u0020"
-
-for y in range(-size_y, size_y + 1):
-    line = ""
-    for x in range(-size_x, size_x + 1):
-        dist = abs(x) + abs(y)
-        line += chars[dist % len(chars)] * 2
-    print(line)
+```bash cmd title:"Current directory" user:bugen host:localhost cwd:/home/bugen/work
+pwd
+```
+```plaintext expand
+/home/bugen/work
 ```
 ````
 
-![Python code block with a file name in the header](./screenshots/mdc.png)
+![Example of a Command Block with its output open](./screenshots/pwd.png)
 
-For a Command Block, combine `cmd` with an optional title and prompt. Place output directly after the shell block, with no blank line between them. By default, `ansi`, `plaintext`, and unlabelled fences can serve as output:
+A Command Block displays shell commands and collapsible output in a terminal-style layout.
+
+When **Command blocks** is enabled, a code block in a supported shell language (`bash`, `zsh`, `powershell`, `sh`, `csh`, or `fish` by default) becomes a Command Block if any of the following apply:
+
+- An output block follows immediately, with no blank line. By default, `ansi`, `plaintext`, and unlabelled code blocks can serve as output.
+- The shell code block sets prompt metadata such as `prompt` or `user`.
+- The shell code block explicitly includes `cmd` or `command`.
+
+Use `user`, `host`, and `cwd` to set the user, host, and working directory individually, or `prompt:"user@host:~/project"` to set them together. See the [code block parameter reference](#code-block-parameter-reference) for all options.
+
+> [!TIP]
+> - Output blocks start closed by default. To show the output from the start, add `expand` to the output block.
+> - Hover over the prompt symbol to reveal the full prompt when it is hidden or shortened.
+> - Click the prompt symbol to toggle line wrapping for that command.
+
+### Multiple commands in a command block
 
 ````markdown
-```bash title:"Manhattan Distance Contours" prompt:bugen@localhost:/home/bugen
-python manhattan_distance_contours.py
+```bash cmd title:"Create logical volumes" user:bugen host:server cwd:/home/bugen expand
+sudo pvcreate /dev/sda3
+sudo vgcreate vg01 /dev/sda3
+sudo lvcreate -L 100G -n myvol01 vg01
+sudo lvcreate -L 300G -n myvol02 vg01
+sudo lvs
 ```
 ```ansi
-... pasted output ...
+  LV      VG    Attr       LSize   Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert
+  myvol01 vg01  -wi-a----- 100.00g
+  myvol02 vg01  -wi-ao---- 300.00g
 ```
 ````
 
-![Command Block displaying the output of a Python script](./screenshots/mdc_plot.png)
+![Command Block with multiple commands](./screenshots/command_block_lvs.png)
 
-## Hippo blocks
+Start each command on a new line in the same Command Block. A trailing backslash (or a backtick in PowerShell) continues the command on the next line. Each command gets its own prompt and copy button.
 
-Use `hippo big` to display a randomly colored hippo that fits the note's content area in Reading view and Live Preview. Tap it to change its color. In Live Preview, hover over the hippo or move keyboard focus to it to find the edit and delete icons.
+Only the last command (`sudo lvs` in this example) can have paired output. To give commands separate outputs, use a [Session of Command Blocks](#session-of-command-blocks).
 
-In Live Preview or Source mode, run **Motto Code Block: Hippo Big** from the command palette to insert the example below at the cursor.
-
-Enable **Tap my hip-po!** to see occasional speech bubbles sized to match Big Hippo. Tap the hippo while the invitation is visible to get a reply.
+## Session of Command Blocks
 
 ````markdown
-```hippo big
-Sorry... To see this block, open this note in Obsidian with the Motto Code Block plugin installed.
-https://github.com/bugen/obsidian-motto-code-block
+```bash cmd
+ls
+```
+```
+foo.py
+```
+```bash cmd
+mv -v foo.py bar.py
+```
+``` expand
+renamed 'foo.py' -> 'bar.py'
+```
+```bash cmd
+ls
+```
+```
+bar.py
 ```
 ````
 
-Use `hippo farm` for a herd that wanders and rests. Run **Motto Code Block: Hippo Farm** from the command palette to insert a fence with all defaults and the same fallback message as Hippo Big. Hover over the farm to reveal **?** in the upper-right corner, then click it to see the available options. For example:
+![Session of Command Blocks with collapsed output](./screenshots/session_closed.png)
 
-````markdown
-```hippo farm hippo_num=18 hippo_size=40px hippo_speed=4 farm_height=360px farm_color=green tap_my_hippo=true speech_bubble_color=same
-```
-````
+Place consecutive Command Blocks and their paired output blocks with no blank lines between them to group them into a session. Each Command Block must be explicitly marked with `cmd` or `command`.
 
-| Option | Range | Default |
-| --- | --- | --- |
-| `hippo_num` | 1–30 hippos | 10 |
-| `hippo_size` | 16–96 pixels wide; shrinks to fit a narrow pane | 46 px |
-| `hippo_speed` | 1–5, slowest to fastest | 3 |
-| `hippo_color` | `random` or a solid color | `random` |
-| `farm_height` | 120–800 pixels | 240 px |
-| `farm_color` | `default` (theme background) or a solid color | `default` |
-| `tap_my_hippo` | `true` or `false` | Inherits **Tap my hip-po!** from settings |
-| `speech_bubble_color` | `same` (matches its hippo), `random`, or a solid color | `same` |
+### Session menu
 
-Use named colors or RGB values such as `#58a`, `#5588aa`, or `rgb(85, 136, 170)`. The palette names are `blue`, `teal` (also `cyan`), `green`, `yellow`, `orange`, `rust`, `red`, `pink`, `purple`, and `indigo`; `black`, `white`, and `gray` are also available. For `farm_color`, Obsidian's theme colors take precedence for `red`, `orange`, `yellow`, `green`, `cyan`, `blue`, `purple`, and `pink`.
+![Session of Command Blocks with its menu open](./screenshots/session_menu_opened.png)
 
-The `px` suffix is optional. Out-of-range numbers are clamped; missing or invalid values use the defaults. When speech is enabled, tap the hippo with the invitation to get a reply.
+Use the session menu to open or close all outputs, copy all commands, or switch the prompt display for the whole session.
+
+> [!TIP]
+> In Live Preview, hover over a Command Block to reveal its delete button. Click it to remove that block and its paired output from the session.
+
+## Terminal output paste
+
+[Watch the demo](#key-feature-demos) to see how to paste a terminal transcript into Obsidian and toggle its output.
+
+![Motto paste commands in the Obsidian command palette](./screenshots/command_pallet_paste.png)
+
+1. Copy the terminal transcript. **The first line must start with a prompt.**
+2. In Live Preview or Source mode, place the cursor outside existing code blocks.
+3. In the command palette, run **Paste terminal output (keep ANSI)** or **Paste terminal output (strip ANSI)**.
+
+### To keep terminal colors
+
+> [!NOTE]
+> Even without colors, terminal output paste turns transcripts into editable Command Blocks with collapsible output. Plain text can be a better fit for notes when you only need the commands and their output. If you want to preserve the original colors, use one of the methods below.
+
+> [!NOTE]
+> In most terminal apps, standard copy leaves out ANSI escape sequences. Only some terminals offer a way to copy text with those sequences intact.
+
+#### Method 1: Copy with ANSI from a terminal app
+
+- **Windows Terminal:** Set `"withControlSequences": true` on the [Copy action](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions#copy).
+- **iTerm2:** Choose **Edit > Copy with Control Sequences**.
+- **Ghostty:** [Bind a key](https://ghostty.org/docs/config/keybind) to `copy_to_clipboard:vt`.
+- **WezTerm:** Use a [custom key binding](https://wezterm.org/config/lua/window/get_selection_escapes_for_pane.html) with `get_selection_escapes_for_pane`.
+- **kitty:** Copy the visible screen (not a selection) by [binding a key to `launch`](https://sw.kovidgoyal.net/kitty/launch/) with `--type=clipboard --stdin-source=@screen --stdin-add-formatting`.
+- **Contour:** Bind `CopySelection` with `format: VT`.
+
+#### Method 2: Capture ANSI output with command-line tools
+
+- **tmux:** Use [`capture-pane`](https://man.openbsd.org/tmux#capture-pane) instead of copy mode. For example, `tmux capture-pane -p -e -J -S 3 -E 12` prints only the fourth through thirteenth visible lines with ANSI styling. Use negative line numbers to reach scrollback.
+- **GNU Screen:** Start with [`screen -L -Logfile transcript.log`](https://www.gnu.org/software/screen/manual/html_node/Invoking-Screen.html), run your commands, then exit and copy the log. Logging captures new output only, not scrollback.
+- **`script`:** Record with [`script -q transcript.log`](https://keith.github.io/xcode-man-pages/script.1.html#q) on macOS or [`script transcript.log`](https://man7.org/linux/man-pages/man1/script.1.html) on Linux. Type `exit` to stop and remove any log markers before copying.
+
+Copy the raw log directly so the ANSI sequences stay intact. Make sure the log starts at the first prompt.
+
+- **macOS:** `pbcopy < transcript.log`
+- **Linux (Wayland):** `wl-copy --type text/plain < transcript.log`
+- **WSL (Windows clipboard):** `iconv -f UTF-8 -t UTF-16LE < transcript.log | clip.exe`
+
+> [!TIP]
+> For tmux, pipe the capture directly instead of reading from a file. For example: `tmux capture-pane -p -e -J -S 3 -E 12 | pbcopy`.
+
+## Code block parameter reference
+
+> [!NOTE]
+> - Put options after the language name on the opening line of the code block.
+> - Use either `key:value` or `key=value`.
+> - Quote values that contain spaces.
+
+### General code blocks
+
+These options also apply to ANSI blocks and Command Blocks unless noted.
+
+| Option | Effect |
+| --- | --- |
+| `title:"My example"` | Set the header title. |
+| `file:hello.py` | Use a filename as the header title. Takes precedence over `title` when nonempty. |
+| `header-style:info` | Use the color of an Obsidian callout type for the header. |
+| `fold` | Start with the block body folded. |
+| `expand` or `unfold` | Start with the block body fully expanded. |
+| `expand:5` or `unfold:5` | Start with a preview of the first five lines. Use a positive whole number. |
+| `exclude` | Disable Motto Code Block enhancements for this block, including command/output pairing. |
+
+Folding the block body requires a header. For a paired output block, `fold` keeps the output closed, `expand` or `unfold` opens it in full, and `expand:N` or `unfold:N` opens it as a partial preview. Without a folding option, paired output starts closed.
+
+### ANSI blocks only
+
+| Option | Effect |
+| --- | --- |
+| `encoding:raw` | Treat the contents as raw terminal text without decoding `\xHH` or `\\` escapes. Actual control characters also trigger raw mode automatically. |
+
+### Command Blocks only
+
+Use these options with a language listed in **Command languages**.
+
+| Option | Effect |
+| --- | --- |
+| `cmd` or `command` | Render the code block as a Command Block, even without prompt metadata or paired output. |
+| `prompt:"user@host:~/project"` | Set the user, host, and working directory together. `user` and `user@host` also work. |
+| `user:me`, `host:server`, `cwd:~/project` | Set prompt fields individually. `directory`, `dir`, `wd`, and `pwd` are aliases for `cwd`. If any individual field is set, `prompt` is ignored. |
+| `prompt-text:"user@host:~$"` | Use the literal prompt instead of reconstructing it. End it with `$`, `#`, `%`, or `>`. |
+| `prompt-display:inline` | Show the prompt alongside the command. |
+| `prompt-display:hide` | Show only the prompt symbol. Hover over it to see the full prompt. |
+
+Omit `prompt-display` to show prompt details in the header when the header is visible.
+
+## Obsidian commands
+
+Search for **Motto Code Block** in the command palette.
+
+### Folding and output
+
+These commands change the active note's display in Reading view and Live Preview without editing its Markdown.
+
+| Command | Effect |
+| --- | --- |
+| Fold all code blocks | Fold block bodies that have headers, including Command Block bodies. |
+| Expand all code blocks | Fully expand block bodies that have headers. |
+| Close all command outputs | Close all paired outputs. |
+| Open all command outputs | Open all paired outputs in full and expand their Command Blocks. |
+| Reset block folding and output visibility | Restore the initial states from the code block options and plugin settings. |
+
+### Terminal output paste commands
+
+These commands insert editable Markdown in Live Preview or Source mode.
+
+| Command | Effect |
+| --- | --- |
+| Paste terminal output (keep ANSI) | Detect the shell automatically and preserve ANSI colors and styles. |
+| Paste terminal output (strip ANSI) | Detect the shell automatically and paste plain output. |
+| Paste Bash terminal output (keep ANSI) | Use Bash-style prompt detection and preserve ANSI colors and styles. |
+| Paste Bash terminal output (strip ANSI) | Use Bash-style prompt detection and paste plain output. |
+| Paste PowerShell terminal output (keep ANSI) | Use PowerShell prompt detection and preserve ANSI colors and styles. |
+| Paste PowerShell terminal output (strip ANSI) | Use PowerShell prompt detection and paste plain output. |
+
+## Settings
+
+Customize headers, line numbers, folding, and command output in the plugin settings. Use **Editing theme** to configure options marked as separate for **Light** and **Dark**.
 
 ## Theme and plugin compatibility
 
-Code blocks retain Obsidian's syntax highlighting and use your active theme's colors by default, rather than a separate plugin color scheme.
-
-Use **Language include list** to choose languages for ordinary code block enhancements and command output. **Language exclude list** also takes precedence over **Command languages**. Exclude languages handled by other plugins to avoid rendering conflicts. Mermaid is excluded by default.
+Motto Code Block uses your active theme's colors and preserves Obsidian's syntax highlighting. Use **Language include list**, **Language exclude list**, and **Command languages** to control which code blocks the plugin enhances. Add `exclude` to the opening line of a code block to turn off Motto Code Block enhancements for just that block.
 
 ## Acknowledgements
 
-Thanks to these projects and their contributors:
-
-- [Codeblock Customizer](https://github.com/mugiwara85/CodeblockCustomizer) and [Code Styler](https://github.com/mayurankv/Obsidian-Code-Styler) for serving as key references for this plugin's implementation.
-- [vscode-icons](https://github.com/vscode-icons/vscode-icons) and [Devicon](https://github.com/devicons/devicon) for their icon collections.
+- [Codeblock Customizer](https://github.com/mugiwara85/CodeblockCustomizer) and [Code Styler](https://github.com/mayurankv/Obsidian-Code-Styler) for implementation references.
+- [vscode-icons](https://github.com/vscode-icons/vscode-icons), [Devicon](https://github.com/devicons/devicon), and [Font Awesome](https://fontawesome.com) for icons.
 - [Anser](https://github.com/IonicaBizau/anser) and [ansi-regex](https://github.com/chalk/ansi-regex) for ANSI parsing.
-- [Font Awesome](https://fontawesome.com) for an output toggle icon.
 
-See [THIRD_PARTY_NOTICES](./THIRD_PARTY_NOTICES) for attribution and license details.
+See [THIRD_PARTY_NOTICES](./THIRD_PARTY_NOTICES) for license details.
 
-![Code blocks styled to match the active theme](./screenshots/tap_my_hip-po.png)
+![tap_my_hip-po](./screenshots/tap_my_hip-po.png)

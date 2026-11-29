@@ -1007,6 +1007,7 @@ describe('live preview headers', () => {
     const { view } = fixture(true, doc, { ...DEFAULT_SETTINGS, showHeaderCopyButton: true });
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     expect(view.dom.querySelector('.motto-header-title')?.textContent).toBe('テスト');
+    expect(view.dom.querySelector('.motto-header-language')?.textContent).toBe('ANSI');
     expect(view.dom.querySelector('.motto-header .motto-language-icon')?.getAttribute('src')).toBe(ansiIcon);
     expect(view.dom.querySelector('.motto-ansi-standalone code')?.textContent).toBe('XXXXXXXXXXXX');
     expect(view.contentDOM.textContent).not.toContain('```ansi');

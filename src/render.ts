@@ -14,8 +14,8 @@ for (const [id, definition] of Object.entries(languages)) {
 
 export function languagePresentation(language: string): { label: string; icon: string | null } {
   const normalized = language.toLowerCase();
+  if (normalized === 'ansi') return { label: 'ANSI', icon: ansiIcon };
   const label = normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Plain text';
-  if (normalized === 'ansi') return { label, icon: ansiIcon };
   const definition = languagesByAlias.get(normalized) ?? languagesByLabel.get(label);
   return { label: definition?.label ?? label, icon: definition?.icon ?? null };
 }
