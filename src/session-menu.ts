@@ -140,9 +140,9 @@ export class SessionMenu {
     output('reset-outputs', 'Reset output states');
     menu.addSeparator();
     const prompts = { hide: 'Hide', inline: 'Inline', header: 'Header' } as const;
+    const write = actions.writePrompt?.bind(actions);
     for (const mode of ['hide', 'inline', 'header'] as const) {
       const title = `Prompt: ${prompts[mode]}`;
-      const write = actions.writePrompt;
       const label = write ? this.promptLabel(title, () => {
         menu.hide();
         run(() => write(mode))();
@@ -152,7 +152,7 @@ export class SessionMenu {
     }
     menu.addSeparator();
     menu.addItem((item) => item.setTitle('Copy all commands').setIcon('copy').setDisabled(!actions.hasCommands)
-      .onClick(run(actions.copyCommands)));
+      .onClick(run(() => actions.copyCommands())));
     const document = this.button.ownerDocument;
     const win = document.defaultView;
     // Obsidian may dismiss the menu on this press before the trigger receives its click.

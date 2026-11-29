@@ -147,7 +147,7 @@ export class ReadingHeaders {
 
   private documentFor(scope: Document | HTMLElement, context: MarkdownPostProcessorContext, source: string): ReadingDocument {
     let documents = this.documents.get(scope);
-    if (!documents) this.documents.set(scope, documents = new Map());
+    if (!documents) this.documents.set(scope, documents = new Map<string, ReadingDocument>());
     const current = documents.get(context.docId);
     if (current?.path === context.sourcePath && current.source === source) return current;
     // Keep defaults through lazy unmounts, but retire old renderings when another one starts.
