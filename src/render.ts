@@ -3,6 +3,7 @@ import type { CodeBlock } from './codeblock';
 import { languages, type LanguageDefinition } from './languages';
 import { COLOR_MODES, shouldShowHeader, type FoldState, type MottoSettings } from './settings';
 import { createEl } from './dom';
+import ansiIcon from './ansi.svg';
 
 const languagesByAlias = new Map<string, LanguageDefinition>();
 const languagesByLabel = new Map<string, LanguageDefinition>();
@@ -13,6 +14,7 @@ for (const [id, definition] of Object.entries(languages)) {
 
 export function languagePresentation(language: string): { label: string; icon: string | null } {
   const normalized = language.toLowerCase();
+  if (normalized === 'ansi') return { label: 'ANSI', icon: ansiIcon };
   const label = normalized ? normalized.charAt(0).toUpperCase() + normalized.slice(1) : 'Plain text';
   const definition = languagesByAlias.get(normalized) ?? languagesByLabel.get(label);
   return { label: definition?.label ?? label, icon: definition?.icon ?? null };
@@ -102,7 +104,7 @@ export function createHeader(
     const icon = header.createSpan();
     icon.className = 'motto-header-icon';
     icon.setAttribute('aria-hidden', 'true');
-    if (terminal) {
+    if (terminal && !['powershell', 'ansi'].includes(block.language.toLowerCase())) {
       const mark = icon.createSpan();
       mark.className = 'motto-terminal-icon';
       mark.style.maskImage = `url(${JSON.stringify(languages.shell.icon)})`;
@@ -128,7 +130,7 @@ export function createHeader(
     title.textContent = block.title;
     title.title = block.title;
   }
-  if (terminal && (terminal.user || terminal.host || terminal.cwd)) {
+  if (terminal && terminal.promptDisplay === undefined && (terminal.promptText || terminal.user || terminal.host || terminal.cwd)) {
     const context = header.createSpan();
     context.className = 'motto-command-context';
     const append = (key: 'user' | 'host' | 'cwd') => {
@@ -139,11 +141,17 @@ export function createHeader(
       field.textContent = value;
       field.title = value;
     };
-    append('user');
-    if (terminal.user && terminal.host) context.append('@');
-    append('host');
-    if ((terminal.user || terminal.host) && terminal.cwd) context.append(':');
-    append('cwd');
+    if (terminal.promptText) {
+      const field = context.createSpan();
+      field.className = 'motto-command-prompt-context';
+      field.textContent = terminal.promptText;
+    } else {
+      append('user');
+      if (terminal.user && terminal.host) context.append('@');
+      append('host');
+      if ((terminal.user || terminal.host) && terminal.cwd) context.append(':');
+      append('cwd');
+    }
     context.title = context.textContent;
   }
   if (block.headerStyle) {
@@ -175,7 +183,7 @@ export function createHeader(
     header.addEventListener('click', (event) => {
       if (event.button !== 0) return;
       event.stopPropagation();
-      toggle.focus();
+      toggle.focus({ preventScroll: true });
       folding.toggle(header);
     });
     header.addEventListener('keydown', (event) => {

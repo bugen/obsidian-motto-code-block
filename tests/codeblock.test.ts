@@ -1,15 +1,73 @@
 import { describe, expect, it } from 'vitest';
-import { parseCodeBlocks, parseInfo } from '../src/codeblock';
+import { isCodeBlockEnabled, parseCodeBlocks, parseInfo } from '../src/codeblock';
 import { splitCommands } from '../src/commands';
-import { isLanguageEnabled, parseSettings } from '../src/settings';
+import { DEFAULT_SETTINGS, parseSettings } from '../src/settings';
+
+describe('Hippo blocks', () => {
+  it.each([
+    ['', { count: 10, height: 240, speed: 3 }],
+    ['hippo_num=18 farm_height:360px hippo_speed=4', { count: 18, height: 360, speed: 4 }],
+    ['hippo_num=50 farm_height=1000 hippo_speed=9', { count: 30, height: 800, speed: 5 }],
+    ['hippo_num=0 farm_height=-1px hippo_speed=0', { count: 1, height: 120, speed: 1 }],
+    ['hippo_num=slow farm_height=2em hippo_speed=2.5', { count: 10, height: 240, speed: 3 }],
+    ['hippo_num=8 farm_height=280px hippo_speed:"', { count: 8, height: 280, speed: 3 }],
+    ['n=18 h=360px s=4', { count: 10, height: 240, speed: 3 }],
+  ])('normalizes farm options %j without diagnostics', (options, expected) => {
+    const { blocks, diagnostics } = parseCodeBlocks(`\`\`\`hippo farm ${options}\n\`\`\``);
+    expect(blocks[0]?.hippoFarm).toEqual({
+      ...expected, size: 46, hippoColor: 'random', farmColor: 'default', speechBubbleColor: 'same',
+    });
+    expect(diagnostics).toEqual([]);
+  });
+
+  it('parses the named Farm options', () => {
+    const info = 'hippo farm hippo_num=50 hippo_size=72px hippo_speed=1 ' +
+      'hippo_color=red farm_height:360px farm_color=BLUE tap_my_hippo=false speech_bubble_color=rgb(248, 255, 0)';
+    expect(parseInfo(info)).toMatchObject({
+      hippoFarm: {
+        count: 30, size: 72, speed: 1, hippoColor: '#cc4449', height: 360,
+        farmColor: 'var(--color-blue, #356ea6)', tapMyHippo: false, speechBubbleColor: '#f8ff00',
+      },
+      diagnostics: [],
+    });
+  });
+
+  it('falls back for invalid values without skipping following Farm options', () => {
+    expect(parseInfo('hippo farm hippo_num= hippo_size=999 farm_color=rgb(999, 5, 5) ' +
+      'hippo_color="rgb(16 32 48)" tap_my_hippo=yes speech_bubble_color=invalid')).toMatchObject({
+      hippoFarm: { count: 10, size: 96, hippoColor: '#102030', farmColor: 'default', speechBubbleColor: 'same' },
+      diagnostics: [],
+    });
+    expect(parseInfo('hippo farm tap_my_hippo=yes').hippoFarm?.tapMyHippo).toBeUndefined();
+  });
+
+  it('still accepts an explicitly random speech bubble color', () => {
+    expect(parseInfo('hippo farm speech_bubble_color=random').hippoFarm?.speechBubbleColor).toBe('random');
+  });
+
+  it('keeps the big Hippo fence independent of terminal pairing and honors exclusions', () => {
+    const source = '```sh cmd\npwd\n```\n```hippo big cmd\nFallback\n```\n```plaintext\n/output\n```';
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      commandLanguages: ['sh', 'hippo'], outputLanguages: ['hippo', 'plaintext'], languageIncludeList: ['hippo', 'plaintext'],
+    };
+    const [shell, hippo] = parseCodeBlocks(source, settings).blocks;
+    expect(shell?.terminal?.output).toBeUndefined();
+    expect(hippo).toMatchObject({ hippoBig: true, text: 'Fallback' });
+    expect(hippo?.terminal).toBeUndefined();
+    expect(isCodeBlockEnabled(hippo!, { ...settings, languageIncludeList: [] })).toBe(true);
+    expect(isCodeBlockEnabled(hippo!, { ...settings, languageExcludeList: ['hippo'] })).toBe(false);
+    const excluded = parseCodeBlocks(source.replace('hippo big cmd', 'hippo big exclude'), settings).blocks[1]!;
+    expect(isCodeBlockEnabled(excluded, settings)).toBe(false);
+  });
+});
 
 describe('command blocks', () => {
   it.each(['text', 'json', 'xml'])('pairs %s only when configured and both adjacent blocks are eligible', (language) => {
     const source = `\`\`\`sh\ncat result\n\`\`\`\n\`\`\`${language}\nresult\n\`\`\``;
     expect(parseCodeBlocks(source).blocks[0]?.terminal).toBeUndefined();
     const settings = parseSettings({ outputLanguages: ['ansi', language.toUpperCase()] });
-    const parse = (text: string, configuration = settings) =>
-      parseCodeBlocks(text, (name) => isLanguageEnabled(name, configuration), configuration.outputLanguages);
+    const parse = (text: string, configuration = settings) => parseCodeBlocks(text, configuration);
     const { blocks } = parse(source);
     expect(blocks[0]?.terminal?.output).toBe(blocks[1]);
     expect(blocks[1]?.commandFrom).toBe(blocks[0]?.from);
@@ -26,23 +84,29 @@ describe('command blocks', () => {
     ]) expect(parse(source, configuration).blocks[0]?.terminal).toBeUndefined();
   });
 
-  it('matches output language aliases independently and uses plaintext for unlabelled output', () => {
+  it('matches output language aliases independently', () => {
     const source = '```sh\npwd\n```\n```txt\n/work\n```';
-    expect(parseCodeBlocks(source, () => true, ['text']).blocks[0]?.terminal).toBeUndefined();
-    expect(parseCodeBlocks(source, () => true, ['txt']).blocks[0]?.terminal?.output).toBeDefined();
-    const unlabelled = source.replace('```txt', '```');
-    expect(parseCodeBlocks(unlabelled, () => true, ['plaintext']).blocks[0]?.terminal?.output).toBeDefined();
+    expect(parseCodeBlocks(source).blocks[0]?.terminal).toBeUndefined();
+    expect(parseCodeBlocks(source, { ...DEFAULT_SETTINGS, outputLanguages: ['text'] }).blocks[0]?.terminal).toBeUndefined();
+    expect(parseCodeBlocks(source, { ...DEFAULT_SETTINGS, outputLanguages: ['txt'] }).blocks[0]?.terminal?.output).toBeDefined();
+  });
+
+  it.each(['plaintext', ''])('pairs %j output by default but respects a saved ANSI-only list', (language) => {
+    const source = `\`\`\`sh\npwd\n\`\`\`\n\`\`\`${language}\n/work\n\`\`\``;
+    const { blocks } = parseCodeBlocks(source);
+    expect(blocks[0]?.terminal?.output).toBe(blocks[1]);
+    expect(parseCodeBlocks(source, parseSettings({ outputLanguages: ['ansi'] })).blocks[0]?.terminal).toBeUndefined();
   });
 
   it('does not let a shell claimed as output also consume a subsequent output block', () => {
     const source = '```sh\nfirst\n```\n```bash\nsecond\n```\n```json\n{}\n```';
-    const { blocks } = parseCodeBlocks(source, () => true, ['bash', 'json']);
+    const { blocks } = parseCodeBlocks(source, { ...DEFAULT_SETTINGS, outputLanguages: ['bash', 'json'] });
     expect(blocks[0]?.terminal?.output).toBe(blocks[1]);
     expect(blocks[1]?.terminal?.output).toBeUndefined();
     expect(blocks[2]?.commandFrom).toBeUndefined();
   });
 
-  it.each(['sh', 'bash', 'zsh', 'csh', 'fish'])('recognizes explicit command flags for %s without metadata or output', (language) => {
+  it.each(['sh', 'bash', 'zsh', 'csh', 'fish', 'powershell'])('recognizes explicit command flags for %s without metadata or output', (language) => {
     for (const flag of ['cmd', 'COMMAND']) {
       const { blocks, diagnostics } = parseCodeBlocks(`\`\`\`${language} ${flag}\npwd\n\`\`\``);
       expect(blocks[0]?.terminal).toEqual({});
@@ -54,6 +118,43 @@ describe('command blocks', () => {
   it.each(['js', 'python', 'ansi', 'shell', 'cmd', 'command'])('does not activate commands for unsupported %s', (language) => {
     for (const flag of ['cmd', 'command']) {
       expect(parseCodeBlocks(`\`\`\`${language} ${flag}\nrun()\n\`\`\``).blocks[0]?.terminal).toBeUndefined();
+    }
+  });
+
+  it('activates configured fence names only under the existing command conditions', () => {
+    const settings = parseSettings({ commandLanguages: [' DASH '], languageIncludeList: [] });
+    for (const [info, terminal] of [
+      ['DASH cmd', {}], ['dash command', {}], ['dash user:root', { user: 'root' }],
+      ['dash', undefined], ['dash title:Example', undefined], ['dash-alias cmd', undefined],
+      ['dash cmd exclude', undefined], ['bash cmd', undefined],
+    ] as const) {
+      expect(parseCodeBlocks(`\`\`\`${info}\npwd\n\`\`\``, settings).blocks[0]?.terminal).toEqual(terminal);
+    }
+    const command = '```dash cmd\npwd\n```';
+    for (const configuration of [
+      DEFAULT_SETTINGS,
+      { ...settings, commandBlocks: false },
+      { ...settings, commandLanguages: [] },
+      { ...settings, languageExcludeList: ['dash'] },
+    ]) expect(parseCodeBlocks(command, configuration).blocks[0]?.terminal).toBeUndefined();
+  });
+
+  it('pairs a configured command without requiring it in the general include list', () => {
+    const source = '```dash expand:0\npwd\n```\n```ansi\n/work\n```';
+    const settings = parseSettings({ commandLanguages: ['dash'], languageIncludeList: ['ansi'] });
+    const { blocks, diagnostics } = parseCodeBlocks(source, settings);
+    expect(blocks[0]?.terminal?.output).toBe(blocks[1]);
+    expect(blocks[1]?.commandFrom).toBe(blocks[0]?.from);
+    expect(diagnostics).toHaveLength(1);
+    for (const configuration of [
+      { ...settings, languageIncludeList: [] },
+      { ...settings, languageExcludeList: ['dash'] },
+      { ...settings, languageExcludeList: ['ansi'] },
+    ]) {
+      const { blocks, diagnostics } = parseCodeBlocks(source, configuration);
+      expect(blocks[0]?.terminal).toBeUndefined();
+      expect(blocks[1]?.commandFrom).toBeUndefined();
+      expect(diagnostics).toEqual([]);
     }
   });
 
@@ -76,6 +177,46 @@ describe('command blocks', () => {
       'The "command" option does not take a value.',
       'The "exclude" option does not take a value.',
     ]);
+  });
+
+  it('groups only consecutive explicit command blocks at the same Markdown level', () => {
+    const command = (text: string) => `\`\`\`bash cmd\n${text}\n\`\`\``;
+    const output = '```ansi\nfirst\n\nlast\n```';
+    const quote = (text: string) => text.split('\n').map((line) => `> ${line}`).join('\n');
+    const source = [
+      command('one'), output, command('two'), command('three'), '',
+      command('isolated'), quote(command('quote-one')), quote(command('quote-two')), command('outside'),
+      '```bash cmd exclude\nexcluded\n```', command('after-excluded'),
+      '```bash\nimplicit\n```', output,
+    ].join('\r\n');
+    const { blocks } = parseCodeBlocks(source);
+    expect(blocks.filter((block) => block.terminal).map((block) => [block.text, block.terminal?.session])).toEqual([
+      ['one', 'first'], ['two', 'middle'], ['three', 'last'], ['isolated', undefined],
+      ['quote-one', 'first'], ['quote-two', 'last'], ['outside', undefined], ['after-excluded', undefined],
+      ['implicit', undefined],
+    ]);
+    expect(blocks[0]?.terminal?.output?.text).toBe('first\n\nlast');
+  });
+
+  it('preserves explicit commands when a language is also configured as output', () => {
+    const { blocks } = parseCodeBlocks('```bash cmd\none\n```\n```bash cmd\ntwo\n```',
+      { ...DEFAULT_SETTINGS, outputLanguages: ['bash'] });
+    expect(blocks.map((block) => [block.terminal?.session, block.commandFrom])).toEqual([
+      ['first', undefined], ['last', undefined],
+    ]);
+  });
+
+  it.each(['inline', 'hide'])('keeps prompt-display:%s out of the automatic header unless another header option is present', (mode) => {
+    const options = `bash cmd prompt:"root@server:~/work tree" prompt-display:${mode}`;
+    expect(parseInfo(options)).toMatchObject({
+      hasParameters: false, context: { user: 'root', host: 'server', cwd: '~/work tree', promptDisplay: mode },
+      diagnostics: [],
+    });
+    expect(parseInfo(`${options} title:Example`).hasParameters).toBe(true);
+    expect(parseInfo('bash prompt:"root@server:~" prompt-display:tooltip')).toMatchObject({
+      hasParameters: true, context: { user: 'root', host: 'server', cwd: '~' },
+      diagnostics: ['Invalid "prompt-display" value. Use "inline" or "hide".'],
+    });
   });
 
   it.each(['exclude cmd', 'command EXCLUDE'])('prioritizes %s over metadata and diagnostics', (flags) => {
@@ -101,19 +242,18 @@ describe('command blocks', () => {
   it.each(['sh', 'ansi'])('does not pair excluded %s fences or diagnose their parameters', (excluded) => {
     const settings = parseSettings({ languageExcludeList: [excluded] });
     const source = '```sh title:Command\npwd\n```\n```ansi expand:0\nout\n```';
-    const result = parseCodeBlocks(source, (language) => isLanguageEnabled(language, settings));
+    const result = parseCodeBlocks(source, settings);
     expect(result.blocks).toHaveLength(2);
     expect(result.blocks[0]?.terminal).toBeUndefined();
     expect(result.blocks[1]?.commandFrom).toBeUndefined();
     expect(result.diagnostics).toHaveLength(excluded === 'ansi' ? 0 : 1);
-    const metadata = parseCodeBlocks(source.replace('title:Command', 'user:root'),
-      (language) => isLanguageEnabled(language, settings));
-    expect(metadata.blocks[0]?.terminal).toEqual({ user: 'root' });
+    const metadata = parseCodeBlocks(source.replace('title:Command', 'user:root'), settings);
+    expect(metadata.blocks[0]?.terminal).toEqual(excluded === 'sh' ? undefined : { user: 'root' });
   });
 
   it('does not pair across excluded fences while retaining them for native block matching', () => {
     const source = '```sh\npwd\n```\n```dataview\nTABLE\n```\n```ansi\nout\n```';
-    const result = parseCodeBlocks(source, (language) => isLanguageEnabled(language, parseSettings(null)));
+    const result = parseCodeBlocks(source);
     expect(result.blocks.map((block) => block.language)).toEqual(['sh', 'dataview', 'ansi']);
     expect(result.blocks[0]?.terminal).toBeUndefined();
     expect(result.blocks[2]?.commandFrom).toBeUndefined();
@@ -171,7 +311,7 @@ describe('command blocks', () => {
     }]);
   });
 
-  it.each(['sh', 'bash', 'zsh', 'csh', 'fish'])('pairs adjacent %s and ANSI blocks with a shared output', (language) => {
+  it.each(['sh', 'bash', 'zsh', 'csh', 'fish', 'powershell'])('pairs adjacent %s and ANSI blocks with a shared output', (language) => {
     const { blocks } = parseCodeBlocks(`\`\`\`${language}\npwd\nuname -s\n\`\`\`\n\`\`\`ansi expand\nLinux\n\`\`\``);
     expect(blocks[0]?.terminal?.output).toBe(blocks[1]);
     expect(blocks[1]?.commandFrom).toBe(blocks[0]?.from);
@@ -199,7 +339,16 @@ describe('command blocks', () => {
     ['\nfirst\n\nsecond\n\n', ['first', 'second']],
     [' \n\n', []],
   ])('splits commands and preserves continuations in %j', (text, expected) => {
-    expect(splitCommands(text).map(({ from, to }) => text.slice(from, to))).toEqual(expected);
+    expect(splitCommands(text, 'bash').map(({ from, to }) => text.slice(from, to))).toEqual(expected);
+  });
+
+  it.each([
+    ['Get-ChildItem `\n  -Force\nGet-Location', ['Get-ChildItem `\n  -Force', 'Get-Location']],
+    ['Write-Output ``\nGet-Location', ['Write-Output ``', 'Get-Location']],
+    ['Get-ChildItem ` \nGet-Location', ['Get-ChildItem ` ', 'Get-Location']],
+    ['Set-Location C:\\\nGet-Location', ['Set-Location C:\\', 'Get-Location']],
+  ])('splits PowerShell commands in %j', (text, expected) => {
+    expect(splitCommands(text, 'powershell').map(({ from, to }) => text.slice(from, to))).toEqual(expected);
   });
 });
 

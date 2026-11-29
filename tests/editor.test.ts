@@ -2,12 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import { EditorSelection, EditorState, StateEffect } from '@codemirror/state';
-import { EditorView, keymap, runScopeHandlers } from '@codemirror/view';
-import { editorLivePreviewField } from 'obsidian';
+import { EditorView, highlightActiveLine, keymap, runScopeHandlers } from '@codemirror/view';
+import { App, editorInfoField, editorLivePreviewField, type Editor } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import ansiIcon from '../src/ansi.svg';
 import { createEditorHeaders } from '../src/editor';
 import { DEFAULT_SETTINGS, parseSettings, type MottoSettings } from '../src/settings';
-import { setLivePreview } from './obsidian';
+import { Menu, setLivePreview } from './obsidian';
 
 const views: EditorView[] = [];
 const source = 'Intro\n\n```ts file:main.ts\nconst n = 1;\n```\n\n```bash title:Install\nnpm install\n```';
@@ -15,28 +16,690 @@ const source = 'Intro\n\n```ts file:main.ts\nconst n = 1;\n```\n\n```bash title:
 function fixture(livePreview = true, doc = source, initialSettings: MottoSettings = DEFAULT_SETTINGS) {
   let settings = { ...initialSettings };
   const headers = createEditorHeaders(() => settings);
-  const view = new EditorView({
-    state: EditorState.create({
-      doc,
-      extensions: [editorLivePreviewField.init(() => livePreview), headers.extension],
-    }),
-    parent: document.body,
-  });
-  views.push(view);
+  const mount = (preview = livePreview) => {
+    const editor = {} as Editor;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: [
+          editorInfoField.init(() => ({ app: new App(), file: null, hoverPopover: null, editor })),
+          editorLivePreviewField.init(() => preview), headers.extension,
+        ],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    return { view, editor };
+  };
   return {
-    view, headers,
+    ...mount(), headers, mount,
     updateSettings(value: typeof settings) { settings = value; headers.refresh(); },
   };
 }
 
 afterEach(() => {
+  Menu.active?.hide();
   for (const view of views.splice(0)) view.destroy();
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
+function chooseSession(view: EditorView, title: string): void {
+  view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+  Menu.active!.choose(title);
+}
+
+describe('pasting into ANSI fences', () => {
+  function paste(view: EditorView, text: string): void {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    view.contentDOM.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }
+
+  it.each([true, false])('encodes a pasted transcript inside an ANSI body (Live Preview=%s)', (livePreview) => {
+    const doc = 'Intro\n\n```sh\npwd\n```\n```ansi\nreplace me\n```\n';
+    const { view } = fixture(livePreview, doc);
+    const from = doc.indexOf('replace me');
+    const encoded = String.raw`\x1B[32mC:\\work\x09\x0Ddone\x1B[0m` + '\nnext';
+    view.dispatch({ selection: { anchor: from, head: from + 'replace me'.length } });
+    paste(view, '\x1b[32mC:\\work\t\rdone\x1b[0m\r\nnext');
+    expect(view.state.doc.toString()).toBe(doc.replace('replace me', encoded));
+    expect(view.state.selection.main).toMatchObject({ from: from + encoded.length, to: from + encoded.length });
+  });
+
+  it('encodes only the ANSI destination of a paste with multiple cursors', () => {
+    const doc = 'Outside\n\n```ansi\n\n```';
+    const { view } = fixture(false, doc);
+    view.dispatch({ effects: StateEffect.appendConfig.of(EditorState.allowMultipleSelections.of(true)) });
+    view.dispatch({
+      selection: EditorSelection.create([EditorSelection.cursor(7), EditorSelection.cursor(view.state.doc.line(4).from)]),
+    });
+    paste(view, 'C:\\outside\n\x1b[31mred');
+    expect(view.state.doc.toString()).toBe('OutsideC:\\outside\n\n```ansi\n\\x1B[31mred\n```');
+  });
+
+  it.each([
+    ['explicit raw', '```ansi encoding:raw\n', 'output', '\n```'],
+    ['legacy raw', '```ansi\n\x1b[0m', 'output', '\n```'],
+    ['the opening fence', '```ansi title:', 'label', '\noutput\n```'],
+    ['the closing fence', '```ansi\noutput\n', '```', ''],
+    ['a selection crossing a fence', '```ansi\n', 'output\n```', ''],
+    ['another language', '```plaintext\n', 'output', '\n```'],
+  ])('does not convert a paste in %s', (_label, before, selected, after) => {
+    const { view } = fixture(false, before + selected + after);
+    const text = '\x1b[31mC:\\work\x1b[0m';
+    view.dispatch({ selection: { anchor: before.length, head: before.length + selected.length } });
+    paste(view, text);
+    expect(view.state.doc.toString()).toBe(before + text + after);
+  });
+});
+
 describe('live preview headers', () => {
+  it('applies edited Farm options in Live Preview and preserves the source in Source mode', () => {
+    const doc = 'Intro\n\n```hippo farm hippo_num=2 farm_height=320 hippo_speed=1 hippo_size=40 hippo_color=blue\n```';
+    const { view } = fixture(true, doc);
+    const farm = () => view.dom.querySelector<HTMLElement>('.motto-hippo-farm');
+    expect(farm()?.style.height).toBe('320px');
+    expect(farm()?.querySelectorAll('.motto-hippo-tap')).toHaveLength(2);
+    const from = doc.indexOf('hippo_num=2');
+    view.dispatch({ changes: { from, to: from + 'hippo_num=2'.length, insert: 'hippo_num=4' } });
+    expect(farm()?.querySelectorAll('.motto-hippo-tap')).toHaveLength(4);
+    const colorFrom = view.state.doc.toString().indexOf('blue');
+    view.dispatch({ changes: { from: colorFrom, to: colorFrom + 4, insert: 'red' } });
+    const hippo = farm()?.querySelector<HTMLButtonElement>('.motto-hippo-tap');
+    expect(hippo?.style.color).toBe('#cc4449');
+    hippo?.click();
+    expect(hippo?.style.color).toBe('#cc4449');
+    expect(farm()?.style.getPropertyValue('--motto-farm-hippo-size')).toBe('40px');
+    view.dispatch({ effects: setLivePreview.of(false) });
+    expect(farm()).toBeNull();
+    expect(view.contentDOM.textContent).toContain('hippo_num=4 farm_height=320 hippo_speed=1 hippo_size=40 hippo_color=red');
+  });
+
+  it('opens Farm options from the Live Preview toolbar without selecting or editing the fence', () => {
+    const doc = 'Intro\n\n```hippo farm\n```';
+    const { view } = fixture(true, doc);
+    const buttons = [...view.dom.querySelectorAll<HTMLButtonElement>('.motto-hippo-tools > button')];
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Hippo Farm options', 'Edit Hippo block', 'Delete Hippo block',
+    ]);
+    const help = buttons[0]!;
+    help.click();
+    const dialog = view.dom.querySelector('dialog')!;
+    expect(dialog.open).toBe(true);
+    dialog.querySelector('h2')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(dialog.open).toBe(false);
+    expect(view.state.selection.main.head).toBe(0);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('shows only tappable Hippo artwork and icon controls until its fence is edited or Source mode is enabled', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const doc = 'Intro\n\n```hippo big\nPlugin required.\n```\n\nOutro';
+    const { view } = fixture(true, doc, { ...DEFAULT_SETTINGS, tapMyHippo: true });
+    const preview = view.dom.querySelector('.motto-hippo-block')!;
+    const tap = preview.querySelector<HTMLButtonElement>('.motto-hippo-tap')!;
+    tap.click();
+    expect(preview.textContent).toBe('');
+    expect([...preview.querySelectorAll('.motto-hippo-tools svg')].map((svg) => svg.getAttribute('data-icon')))
+      .toEqual(['pencil', 'trash-2']);
+    expect(view.contentDOM.textContent).not.toContain('Plugin required.');
+    expect(view.state.doc.toString()).toBe(doc);
+
+    preview.querySelector<HTMLButtonElement>('[aria-label="Edit Hippo block"]')!.click();
+    expect(view.state.selection.main.head).toBe(doc.indexOf('```'));
+    expect(view.dom.querySelector('.motto-hippo-block')).toBeNull();
+    expect(view.contentDOM.textContent).toContain('Plugin required.');
+    view.dispatch({ selection: { anchor: doc.length } });
+    expect(view.dom.querySelector('.motto-hippo-block')).not.toBeNull();
+    view.dispatch({ effects: setLivePreview.of(false) });
+    expect(view.dom.querySelector('.motto-hippo-block')).toBeNull();
+    expect(view.contentDOM.textContent).toContain('Plugin required.');
+  });
+
+  it.each([0, 1])('deletes only the chosen Hippo block, including at the end of the note (%s)', (index) => {
+    const hippos = ['```hippo big\nFirst fallback.\n```', '```hippo big\nSecond fallback.\n```'];
+    const before = 'Intro\n\n';
+    const { view } = fixture(true, before + hippos.join('\n'));
+    const buttons = view.dom.querySelectorAll<HTMLButtonElement>('[aria-label="Delete Hippo block"]');
+    expect(buttons).toHaveLength(2);
+    buttons[index]!.click();
+    expect(view.state.doc.toString()).toBe(before + hippos[1 - index]);
+  });
+
+  it('starts and stops Big Hippo speech in Live Preview without remounting its artwork', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const doc = 'Intro\n\n```hippo big\nFallback\n```';
+    const { view, updateSettings } = fixture(true, doc);
+    const button = view.dom.querySelector<HTMLButtonElement>('.motto-hippo-tap')!;
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 120, 400, 275));
+    const bubble = () => document.querySelector('.motto-hippo-speech');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(bubble()).toBeNull();
+    const settings = { ...DEFAULT_SETTINGS, tapMyHippo: true };
+    updateSettings(settings);
+    expect(view.dom.querySelector('.motto-hippo-tap')).toBe(button);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(bubble()?.textContent).toBe('Tap my hip-po!');
+    button.click();
+    expect(bubble()?.textContent).toBe('You rang?');
+    updateSettings(DEFAULT_SETTINGS);
+    expect(bubble()).toBeNull();
+    updateSettings(settings);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(bubble()).not.toBeNull();
+    button.parentElement!.querySelector<HTMLButtonElement>('[aria-label="Edit Hippo block"]')!.click();
+    expect(bubble()).toBeNull();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(bubble()).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('toggles the menu from its trigger even if Obsidian dismisses it before the click', () => {
+    const { view } = fixture(true, '```sh cmd\npwd\n```\n```sh cmd\nls\n```');
+    const button = view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!;
+    const click = () => {
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    };
+    click();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+
+    document.addEventListener('pointerdown', () => { Menu.active?.hide(); }, { capture: true, once: true });
+    click();
+    expect(Menu.active).toBeUndefined();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+
+    click();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    button.click();
+    expect(Menu.active).toBeUndefined();
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('keeps adjacent commands separate while preserving inline prompts and output controls', () => {
+    const doc = [
+      'Intro', '',
+      '```bash cmd prompt:"demo@server:~" prompt-display:inline', 'pwd', '```',
+      '```ansi', '/home/demo', '```',
+      '```bash cmd prompt:"demo@server:~/work" prompt-display:inline title:Files', 'ls', '```',
+      '', '```bash cmd', 'date', '```',
+    ].join('\n');
+    const { view } = fixture(true, doc);
+    const commands = () => [...view.dom.querySelectorAll<HTMLElement>('.motto-command-line')];
+    expect([...view.dom.querySelectorAll('.motto-command-prompt')].map((prompt) => prompt.textContent))
+      .toEqual(['demo@server:~$', 'demo@server:~/work$', '$']);
+    expect(view.dom.querySelectorAll('.motto-command-header')).toHaveLength(1);
+    expect(view.dom.querySelector('.motto-command-context')).toBeNull();
+    const sourceLines = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
+    const initialLines = sourceLines();
+    expect(initialLines.filter((line) => line === '```')).toHaveLength(3);
+    expect(initialLines).toContain('```bash cmd prompt:"demo@server:~/work" prompt-display:inline title:Files');
+    view.dispatch({ selection: { anchor: doc.indexOf('\nls') + 1 } });
+    expect(sourceLines()).toEqual(initialLines);
+
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    commands()[1]!.querySelector<HTMLButtonElement>('[aria-label="Copy command"]')!.click();
+    expect(write).toHaveBeenLastCalledWith('ls');
+    commands()[0]!.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('/home/demo');
+    expect(view.dom.querySelector('[data-command-session]')).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('lets the user enter a command in an empty second block in the same session', () => {
+    const doc = ['```bash cmd', 'ls', '```', '```bash cmd', '```'].join('\n');
+    const { view } = fixture(true, doc);
+    const sourceLines = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
+    view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
+    expect(sourceLines().filter((text) => text === '```bash cmd')).toHaveLength(2);
+    expect(sourceLines().filter((text) => text === '```')).toHaveLength(2);
+
+    const closing = view.state.doc.line(5).from;
+    view.dispatch({ selection: { anchor: closing } });
+    view.dispatch(view.state.replaceSelection('pwd\n'));
+    expect(sourceLines().filter((text) => text === '```bash cmd')).toHaveLength(2);
+    expect([...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent))
+      .toEqual(['$ls', '$pwd']);
+    expect(view.state.doc.toString()).toBe(doc.slice(0, closing) + 'pwd\n' + doc.slice(closing));
+  });
+
+  it('only changes one session and resets only the output paired with edited source', () => {
+    const doc = [
+      'Intro', '',
+      '```sh cmd fold', 'pwd', '```', '```ansi expand:1', 'first', 'second', '```',
+      '```sh cmd', 'date', '```', '```ansi expand:1', 'third', 'more', '```',
+      '', '```sh cmd', 'ls', '```', '```ansi expand', 'fourth', '```',
+      '```sh cmd', 'id', '```',
+    ].join('\n');
+    const { view, mount } = fixture(true, doc);
+    const split = mount().view;
+    const outputs = (editor = view) => [...editor.dom.querySelectorAll('.motto-command-output code')].map((node) => node.textContent);
+    expect(view.dom.querySelectorAll('.motto-session-menu')).toHaveLength(2);
+    expect(view.dom.querySelector('.motto-command-header .motto-session-menu')).not.toBeNull();
+    chooseSession(view, 'Open all outputs');
+    expect(outputs()).toEqual(['first\nsecond', 'third\nmore', 'fourth']);
+    expect(view.dom.querySelector('.motto-command-output-partial')).toBeNull();
+    expect(outputs(split)).toEqual(['third\nmore', 'fourth']);
+    expect(view.dom.querySelector('.motto-command-line .motto-session-menu')).not.toBeNull();
+    chooseSession(view, 'Reset output states');
+    expect(view.dom.querySelector('.motto-command-output-partial')).not.toBeNull();
+    chooseSession(view, 'Close all outputs');
+    expect(outputs()).toEqual(['fourth']);
+
+    view.dispatch({ changes: { from: 0, insert: 'Note\n\n' } });
+    expect(outputs()).toEqual(['fourth']);
+    const pwd = view.state.doc.toString().indexOf('pwd');
+    view.dispatch({ changes: { from: pwd, to: pwd + 3, insert: 'whoami' } });
+    expect(outputs()).toEqual(['first\nsecond', 'fourth']);
+    expect(view.dom.querySelector('.motto-command-output-partial')).not.toBeNull();
+
+    const third = view.state.doc.toString().indexOf('third');
+    view.dispatch({ selection: { anchor: third } });
+    view.dispatch(view.state.replaceSelection('edited '));
+    view.dispatch(view.state.replaceSelection('again '));
+    expect(view.dom.querySelector('.motto-command-output-source')?.textContent).toBe('```ansi expand:1');
+    expect(outputs()).toEqual(['first\nsecond', 'fourth']);
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(outputs()).toEqual(['first\nsecond', 'edited again third\nmore', 'fourth']);
+    expect(view.dom.querySelectorAll('.motto-command-output-partial')).toHaveLength(2);
+  });
+
+  it('keeps temporary prompts on existing blocks through edits and session splits and merges', () => {
+    const first = '```sh cmd prompt:demo prompt-display:inline\npwd\n```';
+    const second = '```sh cmd prompt:demo prompt-display:inline\ndate\n```';
+    const { view, mount } = fixture(true, `${first}\n${second}`);
+    const split = mount().view;
+    const prompts = (editor = view) => [...editor.dom.querySelectorAll('.motto-command-prompt')].map((node) => node.textContent);
+    chooseSession(view, 'Prompt: Hide');
+    expect(prompts()).toEqual(['$', '$']);
+    expect(prompts(split)).toEqual(['demo$', 'demo$']);
+    expect(view.state.doc.toString()).toBe(`${first}\n${second}`);
+    const opening = first.indexOf('\n');
+    view.dispatch({ changes: { from: 0, to: opening, insert: '```SH cmd prompt:demo prompt-display:inline' } });
+    expect(prompts()).toEqual(['$', '$']);
+    view.dispatch({ changes: { from: first.length + 1, insert: '\n' } });
+    expect(view.dom.querySelector('.motto-session-menu')).toBeNull();
+    expect(prompts()).toEqual(['$', '$']);
+    view.dispatch({ changes: [
+      { from: first.length, to: first.length + 1 },
+      { from: view.state.doc.length, insert: `\n${second.replace('date', 'ls')}` },
+    ] });
+    expect(prompts()).toEqual(['$', '$', 'demo$']);
+    chooseSession(view, 'Prompt: Header');
+    expect([...view.dom.querySelectorAll('.motto-command-context')].map((node) => node.textContent))
+      .toEqual(['demo', 'demo', 'demo']);
+    view.dispatch({ effects: setLivePreview.of(false) });
+    view.dispatch({ effects: setLivePreview.of(true) });
+    expect(prompts()).toEqual(['demo$', 'demo$', 'demo$']);
+  });
+
+  it('applies the pencil to only the session fences in a single undoable Markdown change', () => {
+    const first = '> ~~~sh cmd title:"Literal prompt-display:hide" prompt:demo prompt-display = \'hide\'';
+    const second = '> ```sh cmd prompt:demo prompt-display:inline prompt-display:hide';
+    const outside = '```sh cmd prompt:demo prompt-display:hide\nid\n```';
+    const doc = [first, '> pwd', '> ~~~', '> ```ansi', '> result', '> ```', second, '> ls', '> ```', '', outside].join('\n');
+    const { view } = fixture(true, doc);
+    const edits: string[] = [];
+    view.dispatch({ effects: StateEffect.appendConfig.of(EditorView.updateListener.of((update) => {
+      for (const transaction of update.transactions) {
+        if (transaction.docChanged) edits.push(transaction.changes.invert(transaction.startState.doc).apply(transaction.newDoc).toString());
+      }
+    })) });
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    chooseSession(view, 'Copy all commands');
+    expect(write).toHaveBeenLastCalledWith('pwd\nls');
+    chooseSession(view, 'Open all outputs');
+    chooseSession(view, 'Prompt: Header');
+    expect(view.state.doc.toString()).toBe(doc);
+    const apply = (mode: string) => {
+      view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+      const prompts = Menu.active!.items.filter((item) => item.title.startsWith('Prompt: '));
+      expect(prompts.filter((item) => item.checked)).toEqual([]);
+      prompts.find((item) => item.title === `Prompt: ${mode}`)!.label!
+        .querySelector<HTMLButtonElement>('[aria-label="Write to all grouped blocks"]')!.click();
+    };
+    apply('Inline');
+    const inline = doc.replace("prompt-display = 'hide'", 'prompt-display:inline').replace('prompt-display:inline prompt-display:hide', 'prompt-display:inline');
+    expect(view.state.doc.toString()).toBe(inline);
+    expect(edits).toEqual([doc]);
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('result');
+    apply('Header');
+    expect(view.state.doc.toString()).toBe(inline
+      .replace(/(> ~~~[^\n]+|> ```sh[^\n]+) prompt-display:inline/g, '$1'));
+    expect(edits).toEqual([doc, inline]);
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('result');
+  });
+
+  it.each([0, 1, 2])('deletes only the selected command fence and its output (session position %s)', (position) => {
+    const groups = [
+      '```bash cmd\npwd\n```\n```ansi\n/work\n```  ',
+      '```bash cmd\nprintf \\\n  hello\necho done\n```\n```plaintext expand\nhello\ndone\n```',
+      '```bash cmd\npwd\n```\n```ansi\n/work\n```',
+    ];
+    const { view } = fixture(true, groups.join('\n'));
+    const buttons = [...view.dom.querySelectorAll<HTMLButtonElement>('[aria-label="Delete command block and its output"]')];
+    expect(buttons).toHaveLength(3);
+    const button = buttons[position]!;
+    expect(button.parentElement?.matches('.motto-command-line')).toBe(true);
+    expect(button.closest('.motto-command-tools')).toBeNull();
+    button.click();
+    expect(view.state.doc.toString()).toBe(groups.filter((_, index) => index !== position).join('\n'));
+    expect(view.dom.querySelectorAll('[aria-label="Delete command block and its output"]')).toHaveLength(2);
+  });
+
+  it.each(['expand', 'expand:1'])('deletes only the %s output without pairing a following fence', (option) => {
+    const command = '```bash cmd\nls\n```';
+    const paired = `\`\`\`ansi ${option}\nfile\nmore\n\`\`\``;
+    const unrelated = '```plaintext\nstandalone\n```';
+    const { view } = fixture(true, ['Intro', '', command, paired, unrelated, '', 'Tail'].join('\n'));
+    const button = view.dom.querySelector<HTMLButtonElement>('.motto-output-tools > [aria-label="Delete output only"]');
+    expect(button?.previousElementSibling?.getAttribute('aria-label')).toBe('Edit source');
+    expect(button?.nextElementSibling?.matches('.motto-raw-copy')).toBe(true);
+    button!.click();
+    expect(view.state.doc.toString()).toBe(['Intro', '', command, '', unrelated, '', 'Tail'].join('\n'));
+    expect(view.dom.querySelector('.motto-output-toggle, .motto-command-output')).toBeNull();
+  });
+
+  it.each([
+    ['```bash cmd\n```', '.motto-command-start'],
+    ['```bash cmd\n```\n```ansi\n/work\n```', '.motto-command-empty-line'],
+    ['```bash cmd\n\n```\n```ansi\n/work\n```', '.cm-line.motto-command-line'],
+    ['```bash cmd fold\npwd\n```\n```ansi\n/work\n```', '.motto-command-header'],
+  ])('allows removing an empty or folded command block', (doc, anchor) => {
+    const { view } = fixture(true, `Intro\n\n${doc}\n\nTail\n`);
+    const button = view.dom.querySelector<HTMLButtonElement>(`${anchor} [aria-label="Delete command block and its output"]`)!;
+    button.click();
+    expect(view.state.doc.toString()).toBe('Intro\n\n\nTail\n');
+  });
+
+  it('does not offer deletion for unclosed fences or in source mode', () => {
+    const unfinished = fixture(true, '```bash cmd\nls\n```\n```ansi expand\nincomplete');
+    expect(unfinished.view.dom.querySelector('.motto-command-output')).not.toBeNull();
+    expect(unfinished.view.dom.querySelector('.motto-terminal-delete')).toBeNull();
+    const sourceMode = fixture(false, '```bash cmd\nls\n```\n```ansi expand\nfile\n```');
+    expect(sourceMode.view.dom.querySelector('.motto-terminal-delete')).toBeNull();
+  });
+
+  it('keeps session menu placement through active-line changes and small fluctuations in gutter width', async () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    document.head.append(style);
+    try {
+      const { view } = fixture(true, '```bash cmd\npwd\nls\n```\n```ansi expand\noutput\n```\n```bash cmd fold\nid\n```');
+      const sourceView = document.createElement('div');
+      sourceView.className = 'markdown-source-view mod-cm6';
+      view.dom.before(sourceView);
+      sourceView.append(view.dom);
+      const [first, second] = [...view.contentDOM.querySelectorAll('.motto-command-line')];
+      const buttons = [...view.contentDOM.querySelectorAll<HTMLButtonElement>('.motto-command-delete-anchor > button.motto-terminal-delete')];
+      let paneWidth = 550;
+      let paneLeft = 100;
+      const clientWidth = (element: HTMLElement, width: () => number) => {
+        Object.defineProperty(element, 'clientWidth', { configurable: true, get: width });
+      };
+      clientWidth(view.scrollDOM, () => paneWidth);
+      clientWidth(document.documentElement, () => 1000);
+      vi.spyOn(view.scrollDOM, 'getBoundingClientRect').mockImplementation(() => new DOMRect(paneLeft, 50, paneWidth, 300));
+      vi.spyOn(first!, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 80, 460, 28));
+      const foldedHeader = view.contentDOM.querySelector('.motto-command-header')!;
+      vi.spyOn(foldedHeader, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 300, 460, 28));
+      const measure = () => new Promise<void>((resolve) => {
+        view.scrollDOM.dispatchEvent(new Event('scroll'));
+        view.requestMeasure({ read: () => undefined, write: () => { resolve(); } });
+      });
+      const menu = view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!;
+      const marker = menu.closest('.motto-command-marker');
+      const placement = () => menu.closest('.motto-session-menu-side');
+      const assertGutter = (outside: boolean) => {
+        expect(buttons).toHaveLength(2);
+        for (const button of buttons) {
+          const buttonStyle = getComputedStyle(button);
+          expect(buttonStyle.position).toBe('absolute');
+          expect(buttonStyle.pointerEvents).toBe('auto');
+          expect(buttonStyle.left).toBe(outside ? '-30px' : '0px');
+        }
+      };
+      await measure();
+      expect(placement()).toBe(marker);
+      assertGutter(true);
+      view.dispatch({
+        effects: StateEffect.appendConfig.of(highlightActiveLine()),
+        selection: { anchor: view.state.doc.line(2).from },
+      });
+      expect(first!.classList.contains('cm-activeLine')).toBe(true);
+      expect(placement()).toBe(marker);
+      expect(getComputedStyle(first!).paddingInlineStart).toBe(getComputedStyle(second!).paddingInlineStart);
+      paneWidth = 546;
+      await measure();
+      expect(placement()).toBe(marker);
+      paneWidth = 543;
+      await measure();
+      expect(placement()).toBeNull();
+      assertGutter(true);
+      paneWidth = 546;
+      await measure();
+      expect(placement()).toBeNull();
+      paneWidth = 548;
+      await measure();
+      expect(placement()).toBe(marker);
+      paneLeft = 140;
+      await measure();
+      assertGutter(false);
+    } finally {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+      style.remove();
+    }
+  });
+
+  it('reserves inline prompt space only in inline mode and updates the tooltip when metadata changes', async () => {
+    const doc = '```powershell cmd cwd:"C:/a/very/long/directory" prompt-display:hide\nGet-Location\n```';
+    const { view } = fixture(true, doc);
+    const prompt = () => view.dom.querySelector<HTMLButtonElement>('.motto-command-prompt')!;
+    const hoverText = () => prompt().querySelector('.motto-command-prompt-symbol')?.getAttribute('aria-label');
+    const promptWidth = () => prompt().closest<HTMLElement>('.cm-line')!.style.getPropertyValue('--motto-command-prompt-width');
+    expect(prompt().textContent).toBe('>');
+    expect(hoverText()).toBe('C:/a/very/long/directory>');
+    expect(promptWidth()).toBe('');
+    expect(view.dom.querySelector('.motto-header')).toBeNull();
+
+    const changedPath = doc.indexOf('directory');
+    view.dispatch({ changes: { from: changedPath, to: changedPath + 'directory'.length, insert: 'elsewhere' } });
+    expect(hoverText()).toBe('C:/a/very/long/elsewhere>');
+    const mode = view.state.doc.toString().indexOf('hide');
+    view.dispatch({ changes: { from: mode, to: mode + 'hide'.length, insert: 'inline' } });
+    expect(prompt().querySelector('.motto-command-prompt-context')?.textContent).toBe('C:/a/very/long/elsewhere');
+    expect(prompt().lastElementChild?.textContent).toBe('>');
+    expect(promptWidth()).toMatch(/^var\(--motto-inline-prompt-width-\d+\)$/);
+    const ruler = view.contentDOM.querySelector<HTMLElement>('[data-motto-prompt-width]')!;
+    expect(ruler.dataset.context).toBe('C:/a/very/long/elsewhere');
+    expect(ruler.dataset.symbol).toBe('>');
+    ruler.style.width = '200.015625px';
+    await vi.waitFor(() => {
+      expect(view.scrollDOM.style.getPropertyValue(ruler.dataset.mottoPromptWidth!)).toBe('201px');
+    });
+    view.dispatch({ changes: { from: mode, to: mode + 'inline'.length, insert: 'hide' } });
+    expect(promptWidth()).toBe('');
+    await vi.waitFor(() => {
+      expect(view.scrollDOM.style.getPropertyValue(ruler.dataset.mottoPromptWidth!)).toBe('');
+    });
+  });
+
+  it('keeps continuation lines and empty commands in the same inline prompt layout', async () => {
+    const doc = [
+      'Intro', '', '```sh cmd prompt-text:"dev@server:~$" prompt-display:inline',
+      'printf \\', '  test', '```',
+      '```sh cmd prompt-text:"dev@server:~/work$" prompt-display:inline', '```',
+      '```plaintext', 'logout', '```',
+    ].join('\n');
+    const { view } = fixture(true, doc);
+    const [start, continuation, empty] = view.contentDOM.querySelectorAll<HTMLElement>('.motto-command-line');
+    expect(start?.querySelector('.motto-command-prompt')?.textContent).toBe('dev@server:~$');
+    expect(continuation?.querySelector('.motto-command-prompt')).toBeNull();
+    expect(empty?.querySelector('.motto-command-prompt')?.textContent).toBe('dev@server:~/work$');
+    const setWidth = (line: HTMLElement, width: string) => {
+      const ruler = line.querySelector<HTMLElement>('[data-motto-prompt-width]')!;
+      ruler.style.width = width;
+      return ruler.dataset.mottoPromptWidth!;
+    };
+    const property = setWidth(start!, '112.25px');
+    expect(setWidth(continuation!, '112.25px')).toBe(property);
+    const emptyProperty = setWidth(empty!, '160px');
+    expect(emptyProperty).not.toBe(property);
+    await vi.waitFor(() => {
+      expect(view.scrollDOM.style.getPropertyValue(property)).toBe('113px');
+      expect(view.scrollDOM.style.getPropertyValue(emptyProperty)).toBe('160px');
+    });
+  });
+
+  it('updates prompt colors when field metadata changes without changing the displayed text', () => {
+    const literal = 'prompt-text:"dev@server:repo$"';
+    const doc = `\`\`\`sh cmd ${literal} prompt-display:inline\npwd\n\`\`\``;
+    const { view } = fixture(true, doc);
+    const context = () => view.contentDOM.querySelector('.motto-command-prompt-context')!;
+    expect(context().textContent).toBe('dev@server:repo');
+    expect(context().children).toHaveLength(0);
+
+    const from = doc.indexOf(literal);
+    view.dispatch({ changes: { from, to: from + literal.length, insert: 'prompt:"dev@server:repo"' } });
+    expect(context().textContent).toBe('dev@server:repo');
+    expect(context().querySelector('.motto-command-prompt-user')?.textContent).toBe('dev');
+    expect(context().querySelector('.motto-command-prompt-host')?.textContent).toBe('server');
+    expect(context().querySelector('.motto-command-prompt-cwd')?.textContent).toBe('repo');
+  });
+
+  it('updates the inline prompt palette without replacing the Live Preview prompt', () => {
+    const { view, updateSettings } = fixture(true, '```sh cmd user:dev prompt-display:inline\npwd\n```');
+    const field = view.dom.querySelector('.motto-command-prompt-user')!;
+    expect(field.closest('.motto-color-inline-prompts-light.motto-color-inline-prompts-dark')).toBe(view.dom);
+
+    updateSettings({ ...DEFAULT_SETTINGS, colorInlinePrompts: { light: false, dark: true } });
+    expect(view.dom.querySelector('.motto-command-prompt-user')).toBe(field);
+    expect(field.closest('.motto-color-inline-prompts-light')).toBeNull();
+    expect(field.closest('.motto-color-inline-prompts-dark')).toBe(view.dom);
+
+    updateSettings({ ...DEFAULT_SETTINGS, colorInlinePrompts: { light: true, dark: false } });
+    expect(field.closest('.motto-color-inline-prompts-light')).toBe(view.dom);
+    expect(field.closest('.motto-color-inline-prompts-dark')).toBeNull();
+  });
+
+  it('still folds blocks and toggles output on older CodeMirror hosts without scrollSnapshot', () => {
+    const doc = 'Intro\n\n```js fold\nrun()\n```\n\n```sh\npwd\n```\n```plaintext\n/work\n```';
+    const { view } = fixture(true, doc);
+    Object.defineProperty(view, 'scrollSnapshot', { value: undefined });
+    const header = view.dom.querySelector<HTMLElement>('.motto-header')!;
+    const toggle = () => view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+
+    header.click();
+    expect(header.dataset.foldState).toBe('expanded');
+    toggle();
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('/work');
+    toggle();
+    expect(view.dom.querySelector('.motto-command-output')).toBeNull();
+    header.click();
+    expect(header.dataset.foldState).toBe('folded');
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('changes headed bodies and paired outputs independently in the active Live Preview editor', () => {
+    const doc = [
+      'Intro', '```js fold\nfolded()\n```', '```js title:Default\none()\ntwo()\n```',
+      '```js\nheaderless()\n```', '```js fold exclude\nexcluded()\n```',
+      '```sh expand:1\npwd\nls\n```\n```ansi expand:1\n/work\nfile\n```',
+      '```sh\nuname\n```\n```plaintext\nLinux\n```',
+    ].join('\n\n');
+    const { view, editor, headers, mount } = fixture(true, doc, {
+      ...DEFAULT_SETTINGS, defaultFoldState: 'partial', partialFoldLines: 1,
+    });
+    const other = mount();
+    const sourceEditor = mount(false);
+    const states = (pane = view) => [...pane.dom.querySelectorAll<HTMLElement>('.motto-header')]
+      .map((header) => header.dataset.foldState);
+    const outputs = () => [...view.dom.querySelectorAll('.motto-command-output code')].map((code) => code.textContent);
+    view.dispatch({ selection: { anchor: doc.indexOf('two()') } });
+    expect(headers.setNoteFolds(editor, 'fold-blocks', true)).toBe(true);
+    expect(states()).toEqual(['folded', 'expanded', 'partial']);
+    expect(headers.setNoteFolds(sourceEditor.editor, 'open-outputs', false)).toBe(false);
+    expect(states(sourceEditor.view)).toEqual([]);
+    headers.setNoteFolds(editor, 'fold-blocks', false);
+    expect(states()).toEqual(['folded', 'folded', 'folded']);
+    expect(view.state.selection.main.head).toBe(doc.indexOf('```js title:Default'));
+    expect(view.dom.textContent).toContain('headerless()');
+    expect(view.dom.textContent).toContain('excluded()');
+    expect(outputs()).toEqual([]);
+
+    headers.setNoteFolds(editor, 'expand-blocks', false);
+    expect(states()).toEqual(['expanded', 'expanded', 'expanded']);
+    expect(outputs()).toEqual(['/work\nfile']);
+    expect(view.dom.querySelector('.motto-command-output .motto-partial-codeblock')).not.toBeNull();
+    headers.setNoteFolds(editor, 'fold-blocks', false);
+    headers.setNoteFolds(editor, 'open-outputs', false);
+    expect(states()).toEqual(['folded', 'folded', 'expanded']);
+    expect(outputs()).toEqual(['/work\nfile', 'Linux']);
+    expect(view.dom.querySelector('.motto-command-output .motto-partial-codeblock')).toBeNull();
+    const cursor = doc.indexOf('Linux');
+    view.dispatch({ selection: { anchor: cursor } });
+    headers.setNoteFolds(editor, 'open-outputs', false);
+    expect(view.state.selection.main.head).toBe(cursor);
+    headers.setNoteFolds(editor, 'close-outputs', false);
+    expect(view.state.selection.main.head).toBe(doc.indexOf('```sh\nuname'));
+    expect(states()).toEqual(['folded', 'folded', 'expanded']);
+    expect(outputs()).toEqual([]);
+
+    headers.setNoteFolds(editor, 'reset-folds', false);
+    expect(states()).toEqual(['folded', 'partial', 'partial']);
+    expect(outputs()).toEqual([]);
+    headers.setNoteFolds(editor, 'expand-blocks', false);
+    expect(outputs()).toEqual(['/work\nfile']);
+    expect(view.dom.querySelector('.motto-command-output .motto-partial-codeblock')).not.toBeNull();
+    expect(states(other.view)).toEqual(['folded', 'partial', 'partial']);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('restores a partial output default even when the editor selection is inside that output', () => {
+    const doc = 'Intro\n\n```sh\npwd\n```\n```ansi expand:1\nfirst\nsecond\n```';
+    const { view, editor, headers } = fixture(true, doc);
+    view.dispatch({ selection: { anchor: doc.indexOf('second') } });
+    expect(view.dom.querySelector('.motto-command-output-source')).not.toBeNull();
+    headers.setNoteFolds(editor, 'reset-folds', false);
+    expect(view.dom.querySelector('.motto-command-output-source')).toBeNull();
+    expect(view.dom.querySelector('.motto-command-output .motto-partial-codeblock')).not.toBeNull();
+    expect(view.state.selection.main.head).toBe(doc.indexOf('```sh'));
+  });
+
+  it('updates configured command languages without requiring them in the general include list', () => {
+    const doc = 'Intro\n\n```dash\npwd\n```\n```ansi expand\n/work\n```';
+    const { view, updateSettings } = fixture(true, doc);
+    const prompt = () => view.dom.querySelector('.motto-command-prompt');
+    const output = () => view.dom.querySelector('.motto-command-output');
+    expect(prompt()).toBeNull();
+    const settings = parseSettings({ commandLanguages: ['dash'], languageIncludeList: ['ansi'] });
+    updateSettings(settings);
+    expect(prompt()?.textContent).toBe('$');
+    expect(output()?.querySelector('code')?.textContent).toBe('/work');
+    updateSettings({ ...settings, languageExcludeList: ['dash'] });
+    expect(prompt()).toBeNull();
+    expect(output()).toBeNull();
+    updateSettings(settings);
+    expect(output()).not.toBeNull();
+    updateSettings({ ...settings, commandLanguages: [] });
+    expect(prompt()).toBeNull();
+    expect(output()).toBeNull();
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('only uses a configured ANSI fence as a command when it meets the activation conditions', () => {
+    const doc = 'Intro\n\n```ansi cmd title:Command\nrun\n```\n\n```ansi\noutput\n```';
+    const settings = parseSettings({ commandLanguages: ['ansi'] });
+    const { view } = fixture(true, doc, settings);
+    expect(view.dom.querySelector('.motto-command-prompt')?.textContent).toBe('$');
+    expect(view.dom.querySelector('.motto-command-header .motto-language-icon')?.getAttribute('src')).toBe(ansiIcon);
+    expect([...view.dom.querySelectorAll('.motto-ansi-standalone code')].map((code) => code.textContent))
+      .toEqual(['output']);
+  });
+
   it.each([
     ['text', 'line one\n\nline three\nline four'],
     ['json', '{\n  "ok": true,\n  "count": 2\n}'],
@@ -56,8 +719,6 @@ describe('live preview headers', () => {
     expect(write).toHaveBeenLastCalledWith(text);
     output().querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
     expect(output().querySelector('.motto-partial-codeblock')).toBeNull();
-    view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
-    expect(output().querySelector('.motto-partial-codeblock')).not.toBeNull();
     view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
     expect(output()).toBeNull();
     view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
@@ -83,6 +744,67 @@ describe('live preview headers', () => {
     view.dispatch({ changes: { from, to: from + 4, insert: 'xml' } });
     expect(view.dom.querySelector('.motto-command-output code')?.className).toBe('language-xml');
     expect(view.state.doc.toString()).toBe(doc.replace('```json', '```xml'));
+  });
+
+  it.each([
+    ['sh', 'pwd', 'printf \\\n  "hello"', '#'],
+    ['powershell', 'Get-Location', 'Get-ChildItem `\n  -Force', '>'],
+  ])('toggles wrapping for a %s command and its continuation without editing or toggling output', (language, first, command, symbol) => {
+    const doc = `Intro\n\n\`\`\`${language} user:root\n${first}\n${command}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
+    const { view, headers } = fixture(true, doc);
+    const prompts = () => [...view.dom.querySelectorAll<HTMLButtonElement>('.motto-command-prompt')];
+    const lines = () => [...view.dom.querySelectorAll('.motto-command-line')];
+    const wrapped = () => lines().map((line) => line.classList.contains('motto-command-wrap'));
+    const output = view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!;
+    const start = view.state.selection;
+    expect(prompts().map((prompt) => prompt.textContent)).toEqual([symbol, symbol]);
+    expect(prompts()[1]?.getAttribute('aria-label')).toBe('Toggle command wrapping');
+    expect(prompts()[1]?.hasAttribute('title')).toBe(false);
+    expect(wrapped()).toEqual([false, false, false]);
+    prompts()[1]!.click();
+    expect(wrapped()).toEqual([false, true, true]);
+    expect(output.getAttribute('aria-expanded')).toBe('false');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    lines()[1]!.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith(command);
+    expect(view.state.selection.eq(start)).toBe(true);
+    expect(view.state.doc.toString()).toBe(doc);
+    view.dispatch({ changes: { from: 0, insert: 'Preface\n' } });
+    headers.refresh();
+    expect(wrapped()).toEqual([false, true, true]);
+    prompts()[1]!.click();
+    expect(wrapped()).toEqual([false, false, false]);
+    expect(lines()[1]?.classList.contains('motto-command-nowrap')).toBe(true);
+  });
+
+  it('sizes wrapping overrides to the editor only while their command rows are shown', () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    document.head.append(style);
+    try {
+      const { view } = fixture(true, 'Intro\n\n```sh cmd title:Terminal\npwd\n```');
+      const sourceView = document.createElement('div');
+      sourceView.className = 'markdown-source-view mod-cm6';
+      view.dom.before(sourceView);
+      sourceView.append(view.dom);
+      const containerType = () => getComputedStyle(view.scrollDOM).getPropertyValue('container-type');
+      const toggleWrap = () => view.dom.querySelector<HTMLButtonElement>('.motto-command-prompt')!.click();
+      const fold = () => view.dom.querySelector<HTMLButtonElement>('.motto-header-toggle')!.click();
+
+      expect(containerType()).not.toBe('inline-size');
+      toggleWrap();
+      expect(containerType()).toBe('inline-size');
+      toggleWrap();
+      expect(containerType()).toBe('inline-size');
+      fold();
+      expect(containerType()).not.toBe('inline-size');
+      fold();
+      expect(containerType()).toBe('inline-size');
+      view.dispatch({ effects: setLivePreview.of(false) });
+      expect(containerType()).not.toBe('inline-size');
+    } finally {
+      style.remove();
+    }
   });
 
   it('spaces only visible command boundaries and preserves continuations, copies and output focus on refresh', () => {
@@ -223,7 +945,7 @@ describe('live preview headers', () => {
   it.each(['js', 'ansi', 'bash', 'my-language', ''])(
     'leaves excluded %j source and selection behavior alone and refreshes eligibility', (language) => {
       const name = language || 'plaintext';
-      const doc = `Intro\n\n\`\`\`${language} title:Test expand:1${language === 'bash' ? ' user:root' : ''}\nfirst\nsecond\n\`\`\`\n\nAfter`;
+      const doc = `Intro\n\n\`\`\`${language} title:Test expand:1\nfirst\nsecond\n\`\`\`\n\nAfter`;
       const settings = parseSettings({ languageIncludeList: [] });
       const { view, updateSettings } = fixture(true, doc, settings);
       expect(view.dom.querySelector('[class*="motto-"]')).toBeNull();
@@ -317,6 +1039,8 @@ describe('live preview headers', () => {
     const { view } = fixture(true, doc, { ...DEFAULT_SETTINGS, showHeaderCopyButton: true });
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     expect(view.dom.querySelector('.motto-header-title')?.textContent).toBe('テスト');
+    expect(view.dom.querySelector('.motto-header-language')?.textContent).toBe('ANSI');
+    expect(view.dom.querySelector('.motto-header .motto-language-icon')?.getAttribute('src')).toBe(ansiIcon);
     expect(view.dom.querySelector('.motto-ansi-standalone code')?.textContent).toBe('XXXXXXXXXXXX');
     expect(view.contentDOM.textContent).not.toContain('```ansi');
     expect(view.dom.querySelector('.motto-header')?.nextElementSibling)
@@ -407,6 +1131,8 @@ describe('live preview headers', () => {
     view.dom.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
     expect(view.dom.querySelector('.motto-partial-codeblock, .motto-expand-button')).toBeNull();
     expect(view.dom.querySelectorAll('.motto-line-number')).toHaveLength(3);
+    view.dom.querySelector<HTMLElement>('.motto-header')!.click();
+    expect(view.dom.querySelector('.motto-ansi-standalone')).toBeNull();
     view.dom.querySelector<HTMLElement>('.motto-header')!.click();
     expect(view.dom.querySelector('.motto-header')?.getAttribute('data-fold-state')).toBe('partial');
     view.dom.querySelector<HTMLButtonElement>('.motto-output-tools button')!.click();
@@ -509,12 +1235,32 @@ describe('live preview headers', () => {
     expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('UNIQUE OUTPUT');
     view.dom.querySelector<HTMLButtonElement>('.motto-output-tools .motto-command-copy')!.click();
     expect(write).toHaveBeenLastCalledWith('UNIQUE OUTPUT');
+    view.dom.querySelector<HTMLButtonElement>('.motto-command-output .motto-raw-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith(output);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const from = doc.indexOf('pwd');
     view.dispatch({ changes: { from, to: from + 3, insert: 'whoami' } });
     view.dom.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
     expect(write).toHaveBeenLastCalledWith('whoami');
-    expect(view.dom.querySelector('.motto-output-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    expect(view.dom.querySelector('.motto-output-toggle')?.getAttribute('aria-expanded')).toBe('false');
     expect(view.state.doc.toString()).toBe(doc.replace('pwd', 'whoami'));
+  });
+
+  it('refreshes paired ANSI output and copying when only the raw override changes', () => {
+    const source = String.raw`\x1B[32moutput\x1B[0m`;
+    const override = 'encoding:raw';
+    const doc = `Intro\n\n\`\`\`sh\npwd\n\`\`\`\n\`\`\`ansi expand ${override}\n${source}\n\`\`\``;
+    const { view } = fixture(true, doc);
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe(source);
+    view.dom.querySelector<HTMLButtonElement>('.motto-raw-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith(source);
+
+    const from = doc.indexOf(override);
+    view.dispatch({ changes: { from, to: from + override.length, insert: ' '.repeat(override.length) } });
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('output');
+    view.dom.querySelector<HTMLButtonElement>('.motto-raw-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith('\x1b[32moutput\x1b[0m');
   });
 
   it.each(['expand', 'unfold'])('honors ANSI %s, maps its edit control through preceding edits and previews updated output', (option) => {
@@ -554,39 +1300,46 @@ describe('live preview headers', () => {
       output.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
       expect(view.dom.querySelector('.motto-partial-codeblock')).toBeNull();
       view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+      expect(view.dom.querySelector('.motto-command-output')).toBeNull();
+      view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
       expect(view.dom.querySelector<HTMLElement>('.motto-partial-codeblock')?.style.getPropertyValue('--motto-preview-lines')).toBe('5');
       expect(view.dom.querySelector('.motto-output-toggle')?.getAttribute('aria-expanded')).toBe('true');
     } else {
       view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
       expect(view.dom.querySelector('.motto-command-output')).toBeNull();
+      view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+      expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe(text);
+      expect(view.dom.querySelector('.motto-partial-codeblock')).toBeNull();
     }
     expect(view.dom.querySelector('.motto-header')).toBeNull();
     expect(view.state.doc.toString()).toBe(doc);
   });
 
-  it.each(['expand', 'unfold'])('returns fully expanded output to its %s preview and resets changed counts', (option) => {
+  it.each(['expand', 'unfold'])('cycles %s output through all three states and resets changed counts', (option) => {
     const text = 'first\nsecond\nthird\nfourth';
     const doc = `Intro\n\n\`\`\`sh\npwd\n\`\`\`\n\`\`\`ansi ${option}:2\n\x1b[32m${text}\x1b[0m\n\`\`\``;
     const { view, updateSettings } = fixture(true, doc);
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    const toggle = () => view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+    const button = () => view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!;
+    const toggle = () => button().click();
     const preview = () => view.dom.querySelector<HTMLElement>('.motto-partial-codeblock');
     expect(preview()?.style.getPropertyValue('--motto-preview-lines')).toBe('2');
+    expect(button().getAttribute('aria-label')).toBe('Show full output');
     view.dom.querySelector<HTMLButtonElement>('.motto-output-tools .motto-command-copy')!.click();
     expect(write).toHaveBeenLastCalledWith(text);
     toggle();
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe(text);
+    expect(preview()).toBeNull();
+    expect(button().getAttribute('aria-label')).toBe('Hide output');
+    toggle();
     expect(view.dom.querySelector('.motto-command-output')).toBeNull();
+    expect(button().getAttribute('aria-expanded')).toBe('false');
     toggle();
     expect(preview()?.style.getPropertyValue('--motto-preview-lines')).toBe('2');
-    view.dom.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
-    expect(preview()).toBeNull();
-    expect(view.dom.querySelector('.motto-expand-button')).toBeNull();
+    toggle();
     updateSettings(parseSettings({ headerDisplay: 'none', outputToggleStyles: { light: { icon: 'hippo' } } }));
     view.dispatch({ changes: { from: 0, insert: 'Before\n\n' } });
     expect(preview()).toBeNull();
-    toggle();
-    expect(preview()?.style.getPropertyValue('--motto-preview-lines')).toBe('2');
-    expect(view.dom.querySelector('.motto-output-toggle')?.getAttribute('aria-expanded')).toBe('true');
     toggle();
     expect(view.dom.querySelector('.motto-command-output')).toBeNull();
     toggle();
@@ -594,6 +1347,7 @@ describe('live preview headers', () => {
     expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe(text);
     view.dom.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
     expect(preview()).toBeNull();
+    expect(button().getAttribute('aria-label')).toBe('Hide output');
     const from = view.state.doc.toString().indexOf(`${option}:2`) + option.length + 1;
     view.dispatch({ changes: { from, to: from + 1, insert: '1' } });
     expect(preview()?.style.getPropertyValue('--motto-preview-lines')).toBe('1');
@@ -631,16 +1385,79 @@ describe('live preview headers', () => {
   });
 
   it('supports empty headerless commands and restores ordinary rendering when disabled', () => {
-    const doc = 'Intro\n\n```sh\n```\n```ansi\noutput\n```';
+    const doc = 'Intro\n\n```sh cmd prompt-text:"(PROD) [demo@node ~]$" prompt-display:hide\n```\n```ansi\nlogout\n```';
     const { view, updateSettings } = fixture(true, doc);
     expect(view.dom.querySelector('.motto-header, .motto-terminal-icon')).toBeNull();
-    expect(view.dom.querySelector('.motto-command-empty-tools')).not.toBeNull();
+    const prompt = view.dom.querySelector('.motto-command-empty-line .motto-command-prompt');
+    expect(prompt?.textContent).toBe('$');
+    expect(prompt?.getAttribute('aria-description')).toBe('(PROD) [demo@node ~]$');
     view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
-    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('output');
+    expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('logout');
     updateSettings({ ...DEFAULT_SETTINGS, commandBlocks: false });
-    expect(view.dom.querySelector('.motto-command-empty-tools, .motto-command-output')).toBeNull();
-    expect(view.contentDOM.textContent).toContain('output');
+    expect(view.dom.querySelector('.motto-command-empty-line, .motto-command-output')).toBeNull();
+    expect(view.contentDOM.textContent).toContain('logout');
     expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('aligns command prompts when the host centers button contents', () => {
+    const style = document.createElement('style');
+    style.textContent = `${readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8')}
+      button:not(.clickable-icon) { justify-content: center; }`;
+    document.head.append(style);
+    try {
+      const { view } = fixture(true, 'Intro\n\n```sh cmd\npwd\n```\n```sh cmd\n```\n```plaintext\nlogout\n```');
+      const normal = view.contentDOM.querySelector('button.motto-command-prompt');
+      const empty = view.contentDOM.querySelector('.motto-command-empty-line span.motto-command-prompt');
+      expect(normal?.textContent).toBe('$');
+      expect(empty?.textContent).toBe('$');
+      expect(getComputedStyle(normal!).justifyContent).toBe('flex-start');
+      expect(getComputedStyle(empty!).justifyContent).toBe('flex-start');
+    } finally {
+      style.remove();
+    }
+  });
+
+  it.each([
+    ['', false], ['', true], ['> ', false], ['> ', true], ['  ', false], ['  ', true],
+  ] as const)('opens an editable line inside the empty command fence (%j prefix, existing body=%s)', (prefix, hasBody) => {
+    const info = `${prefix}\`\`\`bash cmd prompt-text:"demo@node:~$" prompt-display:hide`;
+    const body = hasBody ? `${prefix}\n` : '';
+    const command = `${info}\n${body}${prefix}\`\`\``;
+    const intro = prefix === '  ' ? 'Intro\n\n- Item\n' : 'Intro\n\n';
+    const doc = `${intro}${command}\n${prefix}\`\`\`plaintext\n${prefix}logout\n${prefix}\`\`\`\n\nTail`;
+    const { view } = fixture(true, doc);
+    const edit = () => view.contentDOM.querySelector<HTMLButtonElement>('[aria-label="Edit command source"]');
+    const row = () => edit()?.closest('.motto-command-line');
+    expect(row()?.matches('.motto-command-empty-line')).toBe(!hasBody);
+    expect(row()?.matches('.cm-line')).toBe(hasBody);
+    expect(row()?.querySelector('.motto-command-prompt')?.textContent).toBe('$');
+    expect(row()?.querySelector(':scope > [aria-label="Delete command block and its output"]')).not.toBeNull();
+    expect(row()?.querySelector('.motto-command-tools .motto-terminal-delete')).toBeNull();
+    const toggle = row()!.querySelector<HTMLButtonElement>('.motto-output-toggle')!;
+    const copy = toggle.nextElementSibling;
+    expect(copy?.matches('button.motto-command-copy:disabled')).toBe(true);
+    expect(copy?.querySelector('[data-icon="copy"]')).not.toBeNull();
+    toggle.click();
+    expect(view.contentDOM.querySelector('.motto-command-output code')?.textContent).toBe('logout');
+    expect(view.state.doc.toString()).toBe(doc);
+
+    edit()!.click();
+    expect(row()?.matches('.cm-line')).toBe(true);
+    expect(view.contentDOM.querySelector('.motto-command-empty-line')).toBeNull();
+    expect(view.contentDOM.querySelector('.motto-command-output code')?.textContent).toBe('logout');
+    const editable = doc.replace(command, `${info}\n${prefix}\n${prefix}\`\`\``);
+    expect(view.state.doc.toString()).toBe(editable);
+    const bodyLine = view.state.doc.line(intro.split('\n').length + 1);
+    expect(bodyLine.text).toBe(prefix);
+    expect(view.state.selection.main.head).toBe(bodyLine.to);
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(row()?.matches('.cm-line')).toBe(true);
+    edit()!.click();
+    view.dispatch(view.state.replaceSelection('pwd'));
+    expect(view.state.doc.toString()).toBe(editable.replace(`${info}\n${prefix}\n`, `${info}\n${prefix}pwd\n`));
+    expect(view.contentDOM.querySelector('.motto-command-line')?.textContent).toContain('pwd');
+    expect(view.contentDOM.querySelector<HTMLButtonElement>('.motto-command-line .motto-command-copy')?.disabled).toBe(false);
+    expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();
   });
 
   it('updates visibility with modes and fence parameters without hiding headerless code', () => {
@@ -720,7 +1537,7 @@ describe('live preview headers', () => {
     expect(view.state.doc.toString()).toBe(doc);
   });
 
-  it('toggles partial/full views from the header and footer and preserves manual expansion through refresh', () => {
+  it('cycles partial, full and hidden code from the header and preserves manual expansion through refresh', () => {
     const doc = 'Intro\n\n```js expand:2\nfirst()\nsecond()\nthird()\nlast()\n```';
     const { view, updateSettings } = fixture(true, doc);
     const header = () => view.dom.querySelector<HTMLElement>('.motto-header')!;
@@ -734,6 +1551,9 @@ describe('live preview headers', () => {
     view.dispatch({ changes: { from: 0, insert: 'Before\n\n' } });
     updateSettings({ ...DEFAULT_SETTINGS, defaultFoldState: 'folded', partialFoldLines: 1 });
     expect(header().dataset.foldState).toBe('expanded');
+    header().click();
+    expect(header().dataset.foldState).toBe('folded');
+    expect(view.contentDOM.textContent).not.toContain('first()');
     header().click();
     expect(header().dataset.foldState).toBe('partial');
     expect(view.dom.querySelectorAll('.motto-line-number')).toHaveLength(2);
@@ -757,6 +1577,11 @@ describe('live preview headers', () => {
     expect(view.dom.querySelectorAll('.motto-line-number')).toHaveLength(7);
     expect([...view.dom.querySelectorAll('.motto-expand-button')].map((button) => button.textContent))
       .toEqual(['Show all (2 more lines)', 'Show all (3 more lines)']);
+    const defaultHeader = [...view.dom.querySelectorAll<HTMLElement>('.motto-header')][2]!;
+    for (const state of ['expanded', 'folded', 'partial', 'expanded']) {
+      defaultHeader.click();
+      expect(defaultHeader.dataset.foldState).toBe(state);
+    }
   });
 
   it('keeps visible lines editable but expands for hidden cursors and whole-body selections', () => {
@@ -1145,30 +1970,48 @@ describe('live preview headers', () => {
     }
   });
 
-  it('keeps partial output gutters despite the native block-widget display rule', () => {
+  it('preserves ordinary and terminal block indentation with the native block-widget styles', () => {
     const style = document.createElement('style');
     style.textContent = `${readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8')}
       .markdown-source-view.mod-cm6 .cm-content > * {
-        margin: 0 !important;
+        margin: 0;
+        margin-left: 12px !important;
         display: block;
       }`;
     document.head.append(style);
     try {
-      const doc = 'Intro\n\n```sh\npwd\n```\n```ansi expand:2\nfirst\nsecond\nthird\n```';
+      const doc = [
+        '```python title:test.py', 'print(1)', '```', '',
+        '```sh title:Command', 'pwd', '```', '```ansi expand:2', 'first', 'second', 'third', '```', '',
+        '```sh cmd expand:1', 'ls', 'id', '```',
+      ].join('\n');
       const { view } = fixture(true, doc);
       const sourceView = document.createElement('div');
       sourceView.className = 'markdown-source-view mod-cm6';
       view.dom.before(sourceView);
       sourceView.append(view.dom);
       const output = () => view.dom.querySelector<HTMLElement>('.motto-command-output')!;
-      expect(output().parentElement).toBe(view.contentDOM);
+      const toggle = () => view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+      const command = view.contentDOM.querySelector('.motto-command-line')!;
+      const ordinary = view.contentDOM.querySelector('.motto-header:not(.motto-command-header)')!;
+      const header = view.contentDOM.querySelector('.motto-command-header')!;
+      const footer = view.contentDOM.querySelector(':scope > .motto-expand-footer')!;
+      const expectSameGutter = () => {
+        expect(output().parentElement).toBe(view.contentDOM);
+        for (const block of [command, header, footer, output()]) {
+          expect(getComputedStyle(block).marginLeft).toBe(getComputedStyle(ordinary).marginLeft);
+        }
+      };
+      expectSameGutter();
       expect(getComputedStyle(output()).display).toBe('grid');
       output().querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
       expect(output().classList.contains('motto-command-output-partial')).toBe(false);
-      view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
-      expect(getComputedStyle(output()).display).toBe('grid');
-      view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+      expectSameGutter();
+      toggle();
       expect(view.dom.querySelector('.motto-command-output')).toBeNull();
+      toggle();
+      expect(output().classList.contains('motto-command-output-partial')).toBe(true);
+      expect(getComputedStyle(output()).display).toBe('grid');
       expect(getComputedStyle(view.contentDOM.querySelector('.cm-line')!).display).toBe('block');
       expect(view.state.doc.toString()).toBe(doc);
     } finally {

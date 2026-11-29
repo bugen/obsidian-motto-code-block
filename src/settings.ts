@@ -39,7 +39,11 @@ export interface MottoSettings {
   languageExcludeList: string[];
   headerDisplay: HeaderDisplayMode;
   commandBlocks: boolean;
+  commandLanguages: string[];
   outputLanguages: string[];
+  terminalPromptPatterns: TerminalPromptPattern[];
+  terminalIgnoredCommandSuffixes: string;
+  colorInlinePrompts: Record<ColorMode, boolean>;
   commandSpacing: CommandSpacing;
   tapMyHippo: boolean;
   showIcon: boolean;
@@ -67,12 +71,16 @@ const DEFAULT_HEADER_STYLE: Readonly<HeaderStyleSettings> = {
 export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   languageIncludeList: normalizeLanguageList([
     ...Object.entries(languages).flatMap(([id, definition]) => [id, ...definition.aliases]),
-    ...SHELL_LANGUAGES, 'ansi',
+    ...DEFAULT_COMMAND_LANGUAGES, 'ansi',
   ].join('\n')).sort(),
   languageExcludeList: ['mermaid'],
   headerDisplay: 'default',
   commandBlocks: true,
-  outputLanguages: ['ansi'],
+  commandLanguages: [...DEFAULT_COMMAND_LANGUAGES],
+  outputLanguages: ['ansi', 'plaintext'],
+  terminalPromptPatterns: DEFAULT_TERMINAL_PROMPT_PATTERNS.map((pattern) => ({ ...pattern })),
+  terminalIgnoredCommandSuffixes: '^C',
+  colorInlinePrompts: { light: true, dark: true },
   commandSpacing: 'middle',
   tapMyHippo: false,
   showIcon: true,
@@ -121,6 +129,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+}
+
+function parseTerminalPromptPatterns(value: unknown, defaults: TerminalPromptPattern[]): TerminalPromptPattern[] {
+  if (typeof value === 'string') {
+    const migrated = value.split(/\r?\n/).filter((source) => source.trim()).map((source, index) => ({
+      id: `custom-${index + 1}`, source, enabled: true,
+    }));
+    return [...migrated, ...defaults];
+  }
+  if (!Array.isArray(value)) {
+    console.warn('[Motto Code Block] Invalid setting "terminalPromptPatterns"; using defaults.');
+    return defaults;
+  }
+  const patterns: TerminalPromptPattern[] = [];
+  const seen = new Set<string>();
+  for (const [index, pattern] of value.entries()) {
+    if (!isRecord(pattern) || typeof pattern.id !== 'string' || !pattern.id || seen.has(pattern.id) ||
+        typeof pattern.source !== 'string' || typeof pattern.enabled !== 'boolean') {
+      console.warn(`[Motto Code Block] Invalid terminal prompt pattern at position ${index + 1}; skipping it.`);
+      continue;
+    }
+    const name = defaults.find(({ id }) => id === pattern.id)?.name;
+    patterns.push({ id: pattern.id, source: pattern.source, enabled: pattern.enabled, ...(name ? { name } : {}) });
+    seen.add(pattern.id);
+  }
+  return patterns;
 }
 
 function parseOutputToggleStyle(data: unknown, mode: ColorMode): OutputToggleStyleSettings {
@@ -191,7 +225,10 @@ export function parseSettings(data: unknown): MottoSettings {
     ...DEFAULT_SETTINGS,
     languageIncludeList: [...DEFAULT_SETTINGS.languageIncludeList],
     languageExcludeList: [...DEFAULT_SETTINGS.languageExcludeList],
+    commandLanguages: [...DEFAULT_SETTINGS.commandLanguages],
     outputLanguages: [...DEFAULT_SETTINGS.outputLanguages],
+    terminalPromptPatterns: DEFAULT_SETTINGS.terminalPromptPatterns.map((pattern) => ({ ...pattern })),
+    colorInlinePrompts: { ...DEFAULT_SETTINGS.colorInlinePrompts },
     headerStyles: {
       light: { ...DEFAULT_SETTINGS.headerStyles.light },
       dark: { ...DEFAULT_SETTINGS.headerStyles.dark },
@@ -209,6 +246,7 @@ export function parseSettings(data: unknown): MottoSettings {
   for (const [key, legacyKey] of [
     ['languageIncludeList', 'languageWhitelist'],
     ['languageExcludeList', 'languageBlacklist'],
+    ['commandLanguages', 'commandLanguages'],
     ['outputLanguages', 'outputLanguages'],
   ] as const) {
     const savedKey: string = key in data ? key : legacyKey;
@@ -223,6 +261,27 @@ export function parseSettings(data: unknown): MottoSettings {
     const value: unknown = Reflect.get(data, key);
     if (typeof value === 'boolean') settings[key] = value;
     else console.warn(`[Motto Code Block] Invalid setting "${key}"; using its default.`);
+  }
+  if ('terminalPromptPatterns' in data) {
+    settings.terminalPromptPatterns = parseTerminalPromptPatterns(data.terminalPromptPatterns, settings.terminalPromptPatterns);
+  }
+  if ('terminalIgnoredCommandSuffixes' in data) {
+    if (typeof data.terminalIgnoredCommandSuffixes === 'string') {
+      settings.terminalIgnoredCommandSuffixes = data.terminalIgnoredCommandSuffixes;
+    } else console.warn('[Motto Code Block] Invalid setting "terminalIgnoredCommandSuffixes"; using its default.');
+  }
+  if ('colorInlinePrompts' in data) {
+    const colors = data.colorInlinePrompts;
+    if (typeof colors === 'boolean') {
+      settings.colorInlinePrompts = { light: colors, dark: colors };
+    } else if (isRecord(colors)) {
+      for (const mode of COLOR_MODES) {
+        if (!(mode in colors)) continue;
+        const value = colors[mode];
+        if (typeof value === 'boolean') settings.colorInlinePrompts[mode] = value;
+        else console.warn(`[Motto Code Block] Invalid setting "colorInlinePrompts.${mode}"; using its default.`);
+      }
+    } else console.warn('[Motto Code Block] Invalid setting "colorInlinePrompts"; using its default.');
   }
   if ('commandSpacing' in data) {
     if (isChoice(data.commandSpacing, COMMAND_SPACING_MODES)) settings.commandSpacing = data.commandSpacing;
@@ -272,6 +331,7 @@ export function parseSettings(data: unknown): MottoSettings {
   }
   return settings;
 }
-import { SHELL_LANGUAGES } from './commands';
+import { DEFAULT_COMMAND_LANGUAGES } from './commands';
 import { languages } from './languages';
+import { DEFAULT_TERMINAL_PROMPT_PATTERNS, type TerminalPromptPattern } from './terminal-prompt';
 

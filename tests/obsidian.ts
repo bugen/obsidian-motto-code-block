@@ -1,4 +1,5 @@
 import { StateEffect, StateField } from '@codemirror/state';
+import type { MarkdownFileInfo } from 'obsidian';
 
 if (typeof Node !== 'undefined') {
   Object.assign(window, {
@@ -26,6 +27,10 @@ if (typeof Node !== 'undefined') {
 }
 
 export const setLivePreview = StateEffect.define<boolean>();
+export const editorInfoField = StateField.define<Pick<MarkdownFileInfo, 'editor'> | null>({
+  create: () => null,
+  update: (value) => value,
+});
 export const editorLivePreviewField = StateField.define<boolean>({
   create: () => true,
   update(value, transaction) {
@@ -66,6 +71,57 @@ export function setTooltip(element: HTMLElement, tooltip: string): void {
   element.setAttribute('aria-label', tooltip);
 }
 
+class MenuItem {
+  title = '';
+  label: DocumentFragment | undefined;
+  disabled = false;
+  checked = false;
+  click?: () => void;
+
+  setTitle(title: string | DocumentFragment): this {
+    this.title = typeof title === 'string' ? title : title.textContent ?? '';
+    this.label = typeof title === 'string' ? undefined : title;
+    return this;
+  }
+  setDisabled(disabled: boolean): this { this.disabled = disabled; return this; }
+  setChecked(checked: boolean): this { this.checked = checked; return this; }
+  setIcon(): this { return this; }
+  onClick(click: () => void): this { this.click = click; return this; }
+}
+
+export class Menu {
+  static active: Menu | undefined;
+  readonly items: MenuItem[] = [];
+  position: { x: number; y: number; width?: number; left?: boolean; overlap?: boolean } | undefined;
+  private didHide?: () => void;
+
+  setUseNativeMenu(): this { return this; }
+  addItem(build: (item: MenuItem) => void): this {
+    const item = new MenuItem();
+    build(item);
+    this.items.push(item);
+    return this;
+  }
+  addSeparator(): this { return this; }
+  onHide(callback: () => void): void { this.didHide = callback; }
+  showAtPosition(position: Menu['position']): this {
+    this.position = position;
+    Menu.active = this;
+    return this;
+  }
+  hide(): this {
+    if (Menu.active === this) Menu.active = undefined;
+    this.didHide?.();
+    return this;
+  }
+  choose(title: string): void {
+    const item = this.items.find((candidate) => candidate.title === title);
+    if (!item || item.disabled || !item.click) throw new Error(`Unavailable menu item: ${title}`);
+    this.hide();
+    item.click();
+  }
+}
+
 export async function loadPrism(): Promise<{ highlightElement(element: HTMLElement): void }> {
   return {
     highlightElement(element) {
@@ -79,8 +135,33 @@ export async function loadPrism(): Promise<{ highlightElement(element: HTMLEleme
 }
 
 export class App {}
+export class MarkdownView {}
 export class Plugin {}
 export class TFile {}
+
+export class Modal {
+  static active: Modal | undefined;
+  readonly modalEl = document.createElement('div');
+  readonly titleEl = this.modalEl.createDiv();
+  readonly contentEl = this.modalEl.createDiv();
+
+  setTitle(title: string): this { this.titleEl.textContent = title; return this; }
+
+  open(): void {
+    Modal.active = this;
+    document.body.append(this.modalEl);
+    this.onOpen();
+  }
+
+  close(): void {
+    if (Modal.active === this) Modal.active = undefined;
+    this.modalEl.remove();
+    this.onClose();
+  }
+
+  onOpen(): void {}
+  onClose(): void {}
+}
 
 export function requireApiVersion(): boolean {
   return true;
@@ -146,19 +227,24 @@ class TextAreaControl {
 }
 
 class ToggleControl {
-  private readonly inputEl: HTMLInputElement;
+  readonly toggleEl: HTMLInputElement;
 
   constructor(parent: HTMLElement) {
-    this.inputEl = document.createElement('input');
-    this.inputEl.type = 'checkbox';
-    parent.append(this.inputEl);
+    this.toggleEl = document.createElement('input');
+    this.toggleEl.type = 'checkbox';
+    parent.append(this.toggleEl);
   }
 
-  setValue(value: boolean): this { this.inputEl.checked = value; return this; }
+  setValue(value: boolean): this { this.toggleEl.checked = value; return this; }
   onChange(callback: (value: boolean) => unknown): this {
-    this.inputEl.addEventListener('change', () => { void callback(this.inputEl.checked); });
+    this.toggleEl.addEventListener('change', () => { void callback(this.toggleEl.checked); });
     return this;
   }
+}
+
+export class ToggleComponent extends ToggleControl {
+  getValue(): boolean { return this.toggleEl.checked; }
+  onClick(): void { this.toggleEl.click(); }
 }
 
 class DropdownControl {

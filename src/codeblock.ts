@@ -1,14 +1,32 @@
 import { parser } from '@lezer/markdown';
-import { isShell } from './commands';
+import { solidHippoColor } from './hippo-colors';
+import { DEFAULT_SETTINGS, isLanguageEnabled, type MottoSettings } from './settings';
 
 export interface TerminalContext {
   user?: string;
   host?: string;
   cwd?: string;
+  promptText?: string;
+  promptDisplay?: 'inline' | 'hide';
 }
+
+export type CommandSessionPosition = 'first' | 'middle' | 'last';
 
 export interface TerminalBlock extends TerminalContext {
   output?: CodeBlock;
+  session?: CommandSessionPosition;
+  sessionFrom?: number;
+}
+
+export interface HippoFarmOptions {
+  count: number;
+  size: number;
+  height: number;
+  speed: number;
+  hippoColor: string;
+  farmColor: string;
+  tapMyHippo?: boolean;
+  speechBubbleColor: string;
 }
 
 export interface CodeBlock {
@@ -21,17 +39,36 @@ export interface CodeBlock {
   title: string;
   hasParameters: boolean;
   exclude?: boolean;
+  unclosed?: true;
   terminal?: TerminalBlock;
+  infoRange?: { from: number; to: number };
   commandFrom?: number;
   headerStyle?: string;
   fold?: boolean;
   previewLines?: number;
+  ansiRaw?: true;
+  hippoBig?: true;
+  hippoFarm?: HippoFarmOptions;
   text: string;
 }
+
+export function isHippoBlock(block: CodeBlock): boolean {
+  return Boolean(block.hippoBig || block.hippoFarm);
+}
+
+function boundedInteger(value: string | undefined, min: number, max: number, fallback: number): number {
+  return value !== undefined && /^[+-]?\d+$/.test(value) ? Math.min(max, Math.max(min, Number(value))) : fallback;
+}
+
+const farmOptionNames = new Set([
+  'hippo_num', 'hippo_size', 'hippo_speed', 'hippo_color', 'farm_height', 'farm_color', 'tap_my_hippo', 'speech_bubble_color',
+]);
+const farmColorOptions = new Set(['hippo_color', 'farm_color', 'speech_bubble_color']);
 
 const foldOptions = new Map([['fold', true], ['expand', false], ['unfold', false]]);
 const valueOptions = new Map([
   ['title', 'title'], ['file', 'file'], ['header-style', 'header-style'], ['prompt', 'prompt'],
+  ['prompt-display', 'prompt-display'], ['prompt-text', 'prompt-text'],
   ['user', 'user'], ['host', 'host'], ['cwd', 'cwd'],
   ['directory', 'cwd'], ['dir', 'cwd'], ['wd', 'cwd'], ['pwd', 'cwd'],
 ]);
@@ -41,62 +78,135 @@ export interface Diagnostic {
   message: string;
 }
 
+function infoLanguage(info: string): { language: string; optionsFrom: number } {
+  const trimmed = info.trimStart();
+  const languageMatch = /^([^\s:=]+)(?=\s|$)/.exec(trimmed);
+  const firstToken = languageMatch?.[1]?.toLowerCase() ?? '';
+  const language = foldOptions.has(firstToken) || firstToken === 'exclude' ? '' : firstToken;
+  return { language, optionsFrom: info.length - trimmed.length + (language ? languageMatch![0].length : 0) };
+}
+
+function* infoOptions(info: string, index: number, hippo = false) {
+  while (index < info.length) {
+    const space = index;
+    while (index < info.length && /\s/.test(info[index]!)) index++;
+    if (index === info.length) break;
+    const from = index;
+    while (index < info.length && !/[\s:=]/.test(info[index]!)) index++;
+    const keyEnd = index;
+    const key = info.slice(from, keyEnd).toLowerCase();
+    while (index < info.length && /\s/.test(info[index]!)) index++;
+    if (info[index] !== ':' && info[index] !== '=') {
+      index = keyEnd;
+      yield { key, space, from, to: keyEnd, value: undefined, unclosed: false };
+      continue;
+    }
+    index++;
+    const separatorEnd = index;
+    while (index < info.length && /\s/.test(info[index]!)) index++;
+    if (hippo && farmOptionNames.has(key) && index > separatorEnd && /^[^\s:=]+[=:]/.test(info.slice(index))) {
+      yield { key, space, from, to: separatorEnd, value: undefined, unclosed: false };
+      continue;
+    }
+    const quote = info[index];
+    let value = '';
+    if (quote === '"' || quote === "'") {
+      index++;
+      while (index < info.length && info[index] !== quote) {
+        const char = info[index++]!;
+        if (char === '\\' && (info[index] === quote || info[index] === '\\')) {
+          value += info[index++]!;
+        } else value += char;
+      }
+      if (info[index] !== quote) {
+        yield { key, space, from, to: index, value, unclosed: true };
+        break;
+      }
+      index++;
+    } else {
+      const valueStart = index;
+      const rgb = hippo && farmColorOptions.has(key) ? /^rgb\([^()]*\)(?=\s|$)/i.exec(info.slice(index)) : null;
+      if (rgb) index += rgb[0].length;
+      else while (index < info.length && !/\s/.test(info[index]!)) index++;
+      value = info.slice(valueStart, index);
+    }
+    yield { key, space, from, to: index, value, unclosed: false };
+  }
+}
+
+export function updatePromptDisplayInfo(info: string, mode: 'hide' | 'inline' | 'header'): string | undefined {
+  const options = [...infoOptions(info, infoLanguage(info).optionsFrom)];
+  if (options.some(({ unclosed }) => unclosed)) return;
+  const displays = options.filter(({ key }) => key === 'prompt-display');
+  if (mode !== 'header' && displays.length === 0) {
+    const end = info.trimEnd().length;
+    return `${info.slice(0, end)} prompt-display:${mode}${info.slice(end)}`;
+  }
+  let edited = info;
+  for (let index = displays.length - 1; index >= 0; index--) {
+    const { space, from, to, value } = displays[index]!;
+    const adjacent = to < edited.length && !/\s/.test(edited[to]!);
+    if (index === 0 && mode !== 'header') {
+      if (value?.toLowerCase() !== mode) {
+        edited = `${edited.slice(0, from)}prompt-display:${mode}${adjacent ? ' ' : ''}${edited.slice(to)}`;
+      }
+    } else {
+      edited = edited.slice(0, adjacent ? from : space) + edited.slice(to);
+    }
+  }
+  return edited;
+}
+
 export function parseInfo(info: string): {
   language: string; title: string; hasParameters: boolean;
   exclude?: boolean;
+  explicitCommand?: true;
+  hippoBig?: true;
+  hippoFarm?: HippoFarmOptions;
   context?: TerminalContext;
-  headerStyle?: string; fold?: boolean; previewLines?: number; diagnostics: string[];
+  headerStyle?: string; fold?: boolean; previewLines?: number; ansiRaw?: true; diagnostics: string[];
 } {
-  const languageMatch = /^([^\s:=]+)(?=\s|$)/.exec(info.trimStart());
-  const firstToken = languageMatch?.[1]?.toLowerCase() ?? '';
-  const language = foldOptions.has(firstToken) || firstToken === 'exclude' ? '' : firstToken;
-  const options = info.trimStart().slice(language ? languageMatch?.[0].length ?? 0 : 0);
+  const { language, optionsFrom } = infoLanguage(info);
   const values = new Map<string, string>();
+  const farmValues = new Map<string, string | undefined>();
   const diagnostics: string[] = [];
   let hasParameters = false;
+  let hasPromptParameters = false;
   let fold: boolean | undefined;
   let previewLines: number | undefined;
   let command = false;
   let exclude = false;
-  let index = 0;
-  while (index < options.length) {
-    while (/\s/.test(options[index] ?? '') && index < options.length) index++;
-    const start = index;
-    while (index < options.length && !/[\s:=]/.test(options[index]!)) index++;
-    const key = options.slice(start, index).toLowerCase();
-    while (index < options.length && /\s/.test(options[index]!)) index++;
-    const hasValue = options[index] === ':' || options[index] === '=';
-    const valueKey = valueOptions.get(key);
-    if (foldOptions.has(key) || (hasValue && valueKey !== undefined)) hasParameters = true;
+  let hippoBig = false;
+  let farm = false;
+  for (const { key, value, unclosed } of infoOptions(info, optionsFrom, language === 'hippo')) {
+    if (language === 'hippo' && farmOptionNames.has(key)) {
+      farmValues.set(key, unclosed ? undefined : value?.trim().toLowerCase());
+      continue;
+    }
+    const hasValue = value !== undefined;
+    const valueKey = key === 'encoding' && language === 'ansi' ? key : valueOptions.get(key);
+    if (hasValue && (valueKey === 'prompt' || valueKey === 'prompt-text' ||
+      valueKey === 'user' || valueKey === 'host' || valueKey === 'cwd')) {
+      hasPromptParameters = true;
+    } else if (foldOptions.has(key) ||
+      (hasValue && valueKey !== undefined && valueKey !== 'prompt-display' && valueKey !== 'encoding')) {
+      hasParameters = true;
+    }
     if (!hasValue) {
       if (foldOptions.has(key)) {
         fold = foldOptions.get(key);
         previewLines = undefined;
       } else if (key === 'cmd' || key === 'command') command = true;
       else if (key === 'exclude') exclude = true;
+      else if (key === 'big' && language === 'hippo') hippoBig = true;
+      else if (key === 'farm' && language === 'hippo') farm = true;
+      else if (key === 'prompt-display') diagnostics.push('The "prompt-display" option requires "inline" or "hide".');
+      else if (valueKey === 'encoding') diagnostics.push('The "encoding" option requires "raw".');
       continue;
     }
-    index++;
-    while (index < options.length && /\s/.test(options[index]!)) index++;
-    const quote = options[index];
-    let value = '';
-    if (quote === '"' || quote === "'") {
-      index++;
-      while (index < options.length && options[index] !== quote) {
-        const char = options[index++]!;
-        if (char === '\\' && (options[index] === quote || options[index] === '\\')) {
-          value += options[index++]!;
-        } else value += char;
-      }
-      if (options[index] !== quote) {
-        diagnostics.push(`Unclosed quote in "${key}" option.`);
-        break;
-      }
-      index++;
-    } else {
-      const valueStart = index;
-      while (index < options.length && !/\s/.test(options[index]!)) index++;
-      value = options.slice(valueStart, index);
+    if (unclosed) {
+      diagnostics.push(`Unclosed quote in "${key}" option.`);
+      break;
     }
     if (valueKey !== undefined) values.set(valueKey, value);
     if (key === 'expand' || key === 'unfold') {
@@ -128,20 +238,46 @@ export function parseInfo(info: string): {
       if (parts[3] !== undefined) context.cwd = parts[3];
     } else diagnostics.push('Invalid "prompt" option. Use "user", "user@host", or "user@host:cwd".');
   }
+  const promptText = values.get('prompt-text');
+  if (promptText !== undefined) {
+    if (/[$#>%]$/.test(promptText)) context.promptText = promptText;
+    else diagnostics.push('Invalid "prompt-text" option. End the prompt with "$", "#", ">", or "%".');
+  }
+  const promptDisplay = values.get('prompt-display')?.toLowerCase();
+  if (promptDisplay === 'inline' || promptDisplay === 'hide') context.promptDisplay = promptDisplay;
+  else if (promptDisplay !== undefined) {
+    diagnostics.push('Invalid "prompt-display" value. Use "inline" or "hide".');
+  }
+  const encoding = values.get('encoding')?.toLowerCase();
+  if (encoding !== undefined && encoding !== 'raw') diagnostics.push('Invalid "encoding" value. Use "raw".');
+  const tap = farmValues.get('tap_my_hippo');
+  const bubble = farmValues.get('speech_bubble_color');
   return {
     language,
     title: values.get('file') || values.get('title') || '',
-    hasParameters,
+    hasParameters: hasParameters || (hasPromptParameters && context.promptDisplay === undefined),
     ...(exclude ? { exclude: true } : {}),
+    ...(command ? { explicitCommand: true } : {}),
+    ...(farm ? { hippoFarm: {
+      count: boundedInteger(farmValues.get('hippo_num'), 1, 30, 10),
+      size: boundedInteger(farmValues.get('hippo_size')?.replace(/px$/, ''), 16, 96, 46),
+      height: boundedInteger(farmValues.get('farm_height')?.replace(/px$/, ''), 120, 800, 240),
+      speed: boundedInteger(farmValues.get('hippo_speed'), 1, 5, 3),
+      hippoColor: solidHippoColor(farmValues.get('hippo_color')) ?? 'random',
+      farmColor: solidHippoColor(farmValues.get('farm_color'), true) ?? 'default',
+      ...(tap === 'true' || tap === 'false' ? { tapMyHippo: tap === 'true' } : {}),
+      speechBubbleColor: bubble === 'random' ? bubble : solidHippoColor(bubble) ?? 'same',
+    } } : hippoBig ? { hippoBig: true } : {}),
     ...(command || Object.keys(context).length ? { context } : {}),
     ...(validStyle ? { headerStyle } : {}),
     ...(fold !== undefined ? { fold } : {}),
     ...(previewLines !== undefined ? { previewLines } : {}),
+    ...(encoding === 'raw' ? { ansiRaw: true } : {}),
     diagnostics,
   };
 }
 
-function frontmatterEnd(source: string): number {
+export function frontmatterEnd(source: string): number {
   const opening = /^(?:\uFEFF)?---[ \t]*\r?\n/.exec(source);
   if (!opening) return 0;
   const closing = /^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/gm;
@@ -161,9 +297,17 @@ function lineAt(starts: number[], position: number): number {
   return low;
 }
 
+export function isCodeBlockEnabled(
+  block: CodeBlock, settings: Pick<MottoSettings, 'commandBlocks' | 'languageIncludeList' | 'languageExcludeList'>,
+): boolean {
+  if (isHippoBlock(block)) return !block.exclude && !settings.languageExcludeList.includes(block.language);
+  return !block.exclude && (Boolean(settings.commandBlocks && block.terminal) || isLanguageEnabled(block.language, settings));
+}
+
 export function parseCodeBlocks(
-  source: string, isEnabled: (language: string) => boolean = () => true,
-  outputLanguages: readonly string[] = ['ansi'],
+  source: string,
+  settings: Pick<MottoSettings, 'commandBlocks' | 'commandLanguages' | 'outputLanguages' |
+    'languageIncludeList' | 'languageExcludeList'> = DEFAULT_SETTINGS,
 ): { blocks: CodeBlock[]; diagnostics: Diagnostic[] } {
   const starts = [0];
   for (let index = 0; index < source.length; index++) {
@@ -171,8 +315,11 @@ export function parseCodeBlocks(
   }
   const base = frontmatterEnd(source);
   const blocks: CodeBlock[] = [];
-  const diagnostics: Diagnostic[] = [];
+  const pendingDiagnostics = new Map<number, string[]>();
   const adjacent = new Set<number>();
+  const explicitCommands = new Set<number>();
+  const isCommandLanguage = (language: string) => settings.commandBlocks &&
+    settings.commandLanguages.includes(language) && !settings.languageExcludeList.includes(language);
   parser.parse(source.slice(base)).iterate({
     enter(ref) {
       if (ref.name !== 'FencedCode') return;
@@ -181,24 +328,34 @@ export function parseCodeBlocks(
       const info = parseInfo(infoNode ? source.slice(base + infoNode.from, base + infoNode.to) : '');
       const startLine = lineAt(starts, base + node.from);
       const endLine = lineAt(starts, base + node.to);
-      // Keep every fence for native-DOM matching, but only diagnose and pair eligible blocks.
-      if (!info.exclude && isEnabled(info.language)) {
-        for (const message of info.diagnostics) diagnostics.push({ line: startLine, message });
+      const closed = node.getChildren('CodeMark').length > 1;
+      const hippoBig = closed && info.hippoBig;
+      const hippoFarm = closed && info.hippoFarm;
+      const terminal = !info.hippoBig && !info.hippoFarm && !info.exclude && isCommandLanguage(info.language);
+      const isExplicitCommand = terminal && info.explicitCommand;
+      if (isExplicitCommand) {
+        explicitCommands.add(starts[startLine]!);
       }
+      if (info.diagnostics.length > 0) pendingDiagnostics.set(startLine, info.diagnostics);
       blocks.push({
         from: starts[startLine]!,
         to: base + node.to,
         startLine,
         endLine,
-        lineCount: Math.max(0, endLine - startLine - (node.getChildren('CodeMark').length > 1 ? 1 : 0)),
+        lineCount: Math.max(0, endLine - startLine - (closed ? 1 : 0)),
         language: info.language,
         title: info.title,
         hasParameters: info.hasParameters,
+        ...(isExplicitCommand && infoNode ? { infoRange: { from: base + infoNode.from, to: base + infoNode.to } } : {}),
         ...(info.exclude ? { exclude: true } : {}),
-        ...(!info.exclude && isShell(info.language) && info.context ? { terminal: { ...info.context } } : {}),
+        ...(!closed ? { unclosed: true } : {}),
+        ...(hippoBig ? { hippoBig: true } : {}),
+        ...(hippoFarm ? { hippoFarm } : {}),
+        ...(terminal && info.context ? { terminal: { ...info.context } } : {}),
         ...(info.headerStyle !== undefined ? { headerStyle: info.headerStyle } : {}),
         ...(info.fold !== undefined ? { fold: info.fold } : {}),
         ...(info.previewLines !== undefined ? { previewLines: info.previewLines } : {}),
+        ...(info.ansiRaw ? { ansiRaw: true } : {}),
         text: node.getChildren('CodeText').map((part) => {
           let end = base + part.to;
           if (source[end - 1] === '\r' && source[end] === '\n') end--;
@@ -207,7 +364,7 @@ export function parseCodeBlocks(
       });
       let next = node.nextSibling;
       while (next?.name === 'QuoteMark') next = next.nextSibling;
-      if (node.getChildren('CodeMark').length > 1 && next?.name === 'FencedCode' &&
+      if (closed && next?.name === 'FencedCode' &&
           lineAt(starts, base + next.from) === endLine + 1) {
         adjacent.add(starts[startLine]!);
       }
@@ -217,14 +374,29 @@ export function parseCodeBlocks(
   for (let index = 0; index + 1 < blocks.length; index++) {
     const command = blocks[index]!;
     const output = blocks[index + 1]!;
-    if (command.exclude || output.exclude || command.commandFrom !== undefined ||
-        !isShell(command.language) || !outputLanguages.includes(output.language || 'plaintext') ||
-        !adjacent.has(command.from) ||
-        !isEnabled(command.language) || !isEnabled(output.language)) continue;
+    if (isHippoBlock(command) || isHippoBlock(output) || command.exclude || output.exclude ||
+        command.commandFrom !== undefined || explicitCommands.has(output.from) ||
+        !isCommandLanguage(command.language) || !settings.outputLanguages.includes(output.language || 'plaintext') ||
+        !adjacent.has(command.from) || !isLanguageEnabled(output.language, settings)) continue;
     command.terminal ??= {};
     command.terminal.output = output;
     output.commandFrom = command.from;
   }
+  for (let index = 0; index + 1 < blocks.length; index++) {
+    const command = blocks[index]!;
+    if (!explicitCommands.has(command.from) || !command.terminal) continue;
+    const next = blocks[index + (command.terminal.output ? 2 : 1)];
+    if (!next?.terminal || !explicitCommands.has(next.from) ||
+        !adjacent.has(command.terminal.output?.from ?? command.from)) continue;
+    command.terminal.session = command.terminal.session === 'last' ? 'middle' : 'first';
+    command.terminal.sessionFrom ??= command.from;
+    next.terminal.session = 'last';
+    next.terminal.sessionFrom = command.terminal.sessionFrom;
+  }
+  const diagnostics = blocks.flatMap((block) =>
+    isCodeBlockEnabled(block, settings)
+      ? (pendingDiagnostics.get(block.startLine) ?? []).map((message) => ({ line: block.startLine, message }))
+      : []);
   return { blocks, diagnostics };
 }
 

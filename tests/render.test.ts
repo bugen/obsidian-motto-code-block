@@ -4,7 +4,7 @@ import { URL as NodeURL } from 'node:url';
 import * as obsidian from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCodeBlocks, parseInfo } from '../src/codeblock';
-import { ansiPreview, commandOutput, commandOutputPreview, commandTools, outputToggleClasses, setOutputToggle } from '../src/command-render';
+import { ansiPreview, commandOutput, commandOutputPreview, commandPrompt, commandTools, outputToggleClasses, setOutputToggle } from '../src/command-render';
 import { createEl, createFragment } from '../src/dom';
 import { languages } from '../src/languages';
 import { applyHeaderStyles, createExpandFooter, createHeader, languagePresentation, setHeaderFoldState } from '../src/render';
@@ -17,6 +17,22 @@ afterEach(() => {
 });
 
 describe('header display', () => {
+  it('requests a quick themed tooltip directly above the prompt symbol without a duplicate browser tooltip', () => {
+    const setTooltip = vi.spyOn(obsidian, 'setTooltip');
+    const context = 'user@host:~/work';
+    const button = commandPrompt(document, { symbol: '$', inlineContext: context, tooltip: `${context}$` }, vi.fn());
+    const symbol = button.querySelector('.motto-command-prompt-symbol');
+    expect(symbol?.textContent).toBe('$');
+    expect(setTooltip).toHaveBeenCalledExactlyOnceWith(symbol, `${context}$`, expect.objectContaining({
+      placement: 'top', delay: expect.any(Number), classes: ['motto-prompt-tooltip'],
+    }));
+    expect(Number(setTooltip.mock.calls[0]?.[2]?.delay)).toBeLessThanOrEqual(150);
+    expect(button.querySelector('[title]')).toBeNull();
+    expect(button.hasAttribute('title')).toBe(false);
+    expect(button.getAttribute('aria-label')).toBe('Toggle command wrapping');
+    expect(button.getAttribute('aria-description')).toBe(`${context}$`);
+  });
+
   it.each(['text', 'json', 'xml'])('renders and copies %s output literally without ANSI stripping or HTML interpretation', async (language) => {
     const text = '\x1b[31m<img src=x onerror=alert(1)>\x1b[0m\nlast line';
     const block = parseCodeBlocks(`\`\`\`${language}\n${text}\n\`\`\``).blocks[0]!;
@@ -29,6 +45,7 @@ describe('header display', () => {
       expect(code.querySelectorAll('.token').length > 0).toBe(language !== 'text');
     });
     expect(code.querySelector('img, script, a')).toBeNull();
+    expect(preview.element.querySelector('.motto-raw-copy')).toBeNull();
     preview.element.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
     expect(write).toHaveBeenLastCalledWith(text);
     preview.destroy();
@@ -123,7 +140,30 @@ describe('header display', () => {
     try {
       const style = getComputedStyle(output.querySelector('pre')!);
       expect(editable ? style.paddingBlockStart : style.paddingTop).toBe(editable ? '26px' : '0px');
+      expect(getComputedStyle(output).paddingRight).toBe(editable ? '43px' : '83px');
     } finally {
+      output.remove();
+      stylesheet.remove();
+    }
+  });
+
+  it.each([
+    ['light', ['#b91c1c', '#166534', '#1d4ed8']],
+    ['dark', ['#fca5a5', '#86efac', '#93c5fd']],
+  ] as const)('displays the RAW label in red, green, and blue in the %s theme', (mode, colors) => {
+    const stylesheet = document.createElement('style');
+    stylesheet.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    const output = commandOutput(document, 'output');
+    const previousClass = document.body.className;
+    document.body.className = `theme-${mode}`;
+    document.head.append(stylesheet);
+    document.body.append(output);
+    try {
+      const letters = [...output.querySelectorAll('.motto-raw-copy > span')];
+      expect(letters.map((letter) => letter.textContent)).toEqual(['R', 'A', 'W']);
+      expect(letters.map((letter) => getComputedStyle(letter).color)).toEqual(colors);
+    } finally {
+      document.body.className = previousClass;
       output.remove();
       stylesheet.remove();
     }
@@ -189,7 +229,8 @@ describe('header display', () => {
       header,
     );
     expect([...controls.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual([
-      'Show output', 'Copy command', 'Edit source', 'Copy output', 'Copy code block', 'Run: toggle code block',
+      'Show output', 'Copy command', 'Edit source', 'Copy raw output (including ANSI escape sequences)',
+      'Copy output', 'Copy code block', 'Run: toggle code block',
     ]);
     for (const state of ['expanded', 'folded', 'partial'] as const) {
       setHeaderFoldState(header, state);
@@ -475,6 +516,15 @@ describe('header display', () => {
     expect(createHeader(document, block, { ...DEFAULT_SETTINGS, headerDisplay: 'none' })).toBeNull();
     const ordinary = createHeader(document, block, { ...DEFAULT_SETTINGS, commandBlocks: false })!;
     expect(ordinary.querySelector('.motto-terminal-icon, .motto-command-context')).toBeNull();
+  });
+
+  it('keeps the PowerShell language icon in command headers', () => {
+    const block = parseCodeBlocks('```PowerShell cmd user:root\nGet-Location\n```').blocks[0]!;
+    const header = createHeader(document, block, DEFAULT_SETTINGS)!;
+    expect(header.classList.contains('motto-command-header')).toBe(true);
+    expect(header.querySelector('.motto-command-context')?.textContent).toBe('root');
+    expect(header.querySelector('.motto-terminal-icon')).toBeNull();
+    expect(header.querySelector('.motto-language-icon')?.getAttribute('src')).toBe(languages.powershell.icon);
   });
 
   it.each([

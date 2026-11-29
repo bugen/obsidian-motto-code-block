@@ -1,9 +1,32 @@
-import type { CodeBlock } from './codeblock';
+import { isHippoBlock, type CodeBlock } from './codeblock';
 import { shouldShowHeader, type FoldState, type MottoSettings } from './settings';
 
 export interface OutputState {
   open: boolean;
   fullyExpanded: boolean;
+}
+
+export type NoteFoldAction = 'fold-blocks' | 'expand-blocks' | 'close-outputs' | 'open-outputs' | 'reset-folds';
+type OutputVisibilityAction = Extract<NoteFoldAction, 'close-outputs' | 'open-outputs'>;
+
+export function hasFoldableHeader(block: CodeBlock, settings: MottoSettings): boolean {
+  return !isHippoBlock(block) && !(settings.commandBlocks && block.commandFrom !== undefined) &&
+    shouldShowHeader(settings.headerDisplay, block.hasParameters);
+}
+
+export function noteFoldOverride(block: CodeBlock, settings: MottoSettings, action: NoteFoldAction): FoldState | undefined {
+  if (!hasFoldableHeader(block, settings)) return;
+  if (action === 'fold-blocks') return 'folded';
+  if (action === 'expand-blocks' || (action === 'open-outputs' && settings.commandBlocks && block.terminal?.output)) {
+    return 'expanded';
+  }
+}
+
+export function noteOutputOverride(action: OutputVisibilityAction): OutputState;
+export function noteOutputOverride(action: NoteFoldAction): OutputState | undefined;
+export function noteOutputOverride(action: NoteFoldAction): OutputState | undefined {
+  if (action === 'open-outputs') return { open: true, fullyExpanded: true };
+  if (action === 'close-outputs') return { open: false, fullyExpanded: false };
 }
 
 export function initialOutputState(block: CodeBlock): OutputState {
@@ -16,11 +39,9 @@ export function outputPreviewLineCount(block: CodeBlock, state: OutputState): nu
 }
 
 export function nextOutputState(block: CodeBlock, state: OutputState): OutputState {
-  if (state.open && state.fullyExpanded) {
-    const preview = { open: true, fullyExpanded: false };
-    if (outputPreviewLineCount(block, preview) !== undefined) return preview;
-  }
-  return { ...state, open: !state.open };
+  if (!state.open) return { open: true, fullyExpanded: false };
+  if (outputPreviewLineCount(block, state) !== undefined) return { open: true, fullyExpanded: true };
+  return { open: false, fullyExpanded: false };
 }
 
 export function previewLineCount(block: CodeBlock, settings: MottoSettings): number {
@@ -35,6 +56,7 @@ export function resolveFoldState(block: CodeBlock, settings: MottoSettings, over
 }
 
 export function nextFoldState(block: CodeBlock, settings: MottoSettings, current: FoldState): FoldState {
-  if (current !== 'expanded') return 'expanded';
-  return resolveFoldState(block, settings) === 'partial' ? 'partial' : 'folded';
+  if (current === 'expanded') return 'folded';
+  if (current === 'folded' && resolveFoldState(block, settings) === 'partial') return 'partial';
+  return 'expanded';
 }

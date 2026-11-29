@@ -147,9 +147,15 @@ describe('settings tab', () => {
     change('Editing theme', 'light');
     await vi.waitFor(() => { expect(row('Header background').querySelector('select')?.value).toBe('code'); });
     change('Command blocks', false);
-    await vi.waitFor(() => { expect(row('Output languages').querySelector('textarea')?.disabled).toBe(true); });
+    await vi.waitFor(() => {
+      expect(row('Command languages').querySelector('textarea')?.disabled).toBe(true);
+      expect(row('Output languages').querySelector('textarea')?.disabled).toBe(true);
+    });
     reset('Command blocks');
-    await vi.waitFor(() => { expect(row('Output languages').querySelector('textarea')?.disabled).toBe(false); });
+    await vi.waitFor(() => {
+      expect(row('Command languages').querySelector('textarea')?.disabled).toBe(false);
+      expect(row('Output languages').querySelector('textarea')?.disabled).toBe(false);
+    });
     tab.hide();
     tab.update();
     expect(row('Editing theme').querySelector('[aria-pressed="true"]')?.textContent).toBe('Dark');
@@ -181,7 +187,7 @@ describe('settings tab', () => {
     for (const name of ['Header display', 'Icon size', 'Header background', 'Bold title', 'Line numbers']) {
       expect(sections[1]?.contains(row(name))).toBe(true);
     }
-    for (const name of ['Command blocks', 'Output languages', 'Output toggle icon', 'Tap my hip-po!']) {
+    for (const name of ['Command blocks', 'Command languages', 'Output languages', 'Output toggle icon', 'Tap my hip-po!']) {
       expect(sections[2]?.contains(row(name))).toBe(true);
     }
     expect(row('Show icon').nextElementSibling?.contains(row('Icon size'))).toBe(true);
@@ -210,7 +216,7 @@ describe('settings tab', () => {
       ['Show header copy button', true, false],
       ['Command spacing', 'large', 'middle'],
       ['Partial preview lines', '3', '5'],
-      ['Output languages', 'text', 'ansi'],
+      ['Output languages', 'text', 'ansi\nplaintext'],
     ] as const) {
       change(name, value);
       await vi.waitFor(() => { expect(modified(name)).toBe(true); });
@@ -300,7 +306,7 @@ describe('settings tab', () => {
       .map((marker) => marker.closest<HTMLElement>('[data-motto-setting]')?.dataset.mottoSetting);
     expect(marked()).toEqual([
       'Icon size', 'Language label style', 'Header background', 'Custom background color',
-      'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color',
+      'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color', 'Color inline prompts',
       'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color',
     ]);
     expect(row('Icon size').querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Light');
@@ -375,7 +381,7 @@ describe('settings tab', () => {
     await vi.waitFor(() => { expect(row('Output toggle icon').querySelector('select')?.disabled).toBe(true); });
     expect(row('Output languages').querySelector('textarea')?.disabled).toBe(true);
     expect(row('Command spacing').querySelector('select')?.disabled).toBe(true);
-    expect(row('Tap my hip-po!').querySelector('input')?.disabled).toBe(true);
+    expect(row('Tap my hip-po!').querySelector('input')?.disabled).toBe(false);
     expect(row('Header background').querySelector('select')?.disabled).toBe(false);
     reset('Command blocks');
     await vi.waitFor(() => { expect(row('Output toggle icon').querySelector('select')?.disabled).toBe(false); });
@@ -420,9 +426,31 @@ describe('settings tab', () => {
     });
   });
 
+  it('saves and resets command languages without changing general eligibility', async () => {
+    const { plugin, saved, row, change, reset, modified } = fixture();
+    const name = 'Command languages';
+    const defaults = DEFAULT_SETTINGS.commandLanguages.join('\n');
+    expect(row(name).querySelector('textarea')?.value).toBe(defaults);
+    change(name, `${defaults}\nDASH, dash`);
+    await vi.waitFor(() => {
+      expect(saved[saved.length - 1]).toEqual({
+        ...DEFAULT_SETTINGS, commandLanguages: [...DEFAULT_SETTINGS.commandLanguages, 'dash'],
+      });
+      expect(modified(name)).toBe(true);
+    });
+    change(name, '');
+    await vi.waitFor(() => { expect(plugin.settings.commandLanguages).toEqual([]); });
+    reset(name);
+    await vi.waitFor(() => {
+      expect(saved[saved.length - 1]).toEqual(DEFAULT_SETTINGS);
+      expect(row(name).querySelector('textarea')?.value).toBe(defaults);
+      expect(modified(name)).toBe(false);
+    });
+  });
+
   it('saves and resets output languages independently of language eligibility', async () => {
     const { plugin, saved, row, change, reset } = fixture();
-    expect(row('Output languages').querySelector('textarea')?.value).toBe('ansi');
+    expect(row('Output languages').querySelector('textarea')?.value).toBe('ansi\nplaintext');
     change('Output languages', 'ANSI, Text\nJSON xml json');
     await vi.waitFor(() => {
       expect(saved[saved.length - 1]).toEqual({
@@ -434,7 +462,59 @@ describe('settings tab', () => {
     reset('Output languages');
     await vi.waitFor(() => {
       expect(saved[saved.length - 1]).toEqual(DEFAULT_SETTINGS);
-      expect(row('Output languages').querySelector('textarea')?.value).toBe('ansi');
+      expect(row('Output languages').querySelector('textarea')?.value).toBe('ansi\nplaintext');
+    });
+  });
+
+  it.each([false, true])('adds, edits, toggles and removes individual prompt patterns (declarative=%s)', async (declarative) => {
+    const { plugin, row, saved } = fixture(declarative);
+    const add = row('Terminal prompt patterns').querySelector('button')!;
+    const zsh = row('Zsh: host%');
+    expect(zsh.querySelector<HTMLInputElement>('input[type="text"]')?.readOnly).toBe(true);
+    zsh.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+
+    add.click();
+    const label = 'Custom pattern 1';
+    await vi.waitFor(() => { expect(row(label)).toBeDefined(); });
+    const input = row(label).querySelector<HTMLInputElement>('input[type="text"]')!;
+    expect(document.activeElement).toBe(input);
+    const source = '^DEV:[A-Z,]+\\$';
+    input.value = source;
+    input.dispatchEvent(new Event('change'));
+    row(label).querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    await vi.waitFor(() => {
+      const patterns = saved[saved.length - 1]?.terminalPromptPatterns;
+      expect(patterns?.[0]).toMatchObject({ source, enabled: false });
+      expect(patterns?.find(({ id }) => id === 'zsh-host')?.enabled).toBe(false);
+    });
+
+    input.value = '(';
+    input.dispatchEvent(new Event('change'));
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(plugin.settings.terminalPromptPatterns[0]?.source).toBe(source);
+
+    add.click();
+    await vi.waitFor(() => { expect(row('Custom pattern 2')).toBeDefined(); });
+    row(label).querySelector<HTMLButtonElement>(`button[aria-label="Remove ${label}"]`)!.click();
+    await vi.waitFor(() => {
+      expect(input.isConnected).toBe(false);
+      expect(saved[saved.length - 1]?.terminalPromptPatterns[0]?.id).toBe('custom-2');
+    });
+  });
+
+  it('persists ignored terminal command suffixes and can clear or reset them', async () => {
+    const { plugin, row, change, reset } = fixture();
+    const name = 'Ignored terminal command suffixes';
+    const field = row(name).querySelector('textarea');
+    expect(field?.value).toBe('^C');
+    change(name, '^C\n[skip]');
+    await vi.waitFor(() => { expect(plugin.settings.terminalIgnoredCommandSuffixes).toBe('^C\n[skip]'); });
+    change(name, '');
+    await vi.waitFor(() => { expect(plugin.settings.terminalIgnoredCommandSuffixes).toBe(''); });
+    reset(name);
+    await vi.waitFor(() => {
+      expect(plugin.settings.terminalIgnoredCommandSuffixes).toBe('^C');
+      expect(field?.value).toBe('^C');
     });
   });
 
@@ -455,6 +535,31 @@ describe('settings tab', () => {
     await vi.waitFor(() => {
       expect(saved[saved.length - 1]).toEqual({ ...DEFAULT_SETTINGS, showHeaderCopyButton: true });
       expect(row('Command spacing').querySelector('select')?.value).toBe('middle');
+    });
+  });
+
+  it.each([false, true])('persists and resets inline prompt coloring independently by theme (declarative=%s)', async (declarative) => {
+    const { saved, row, change, reset } = fixture(declarative);
+    const name = 'Color inline prompts';
+    const colors = () => saved[saved.length - 1]?.colorInlinePrompts;
+    expect(row(name).querySelector('input')?.checked).toBe(true);
+    change(name, false);
+    await vi.waitFor(() => {
+      expect(colors()).toEqual({ light: false, dark: true });
+    });
+    change('Editing theme', 'dark');
+    await vi.waitFor(() => {
+      expect(row(name).querySelector('.motto-theme-setting-icon')?.getAttribute('aria-label')).toContain('Editing Dark');
+      expect(row(name).querySelector('input')?.checked).toBe(true);
+    });
+    change(name, false);
+    await vi.waitFor(() => {
+      expect(colors()).toEqual({ light: false, dark: false });
+    });
+    reset(name);
+    await vi.waitFor(() => {
+      expect(colors()).toEqual({ light: false, dark: true });
+      expect(row(name).querySelector('input')?.checked).toBe(true);
     });
   });
 

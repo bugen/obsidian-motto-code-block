@@ -4,18 +4,43 @@ import { DEFAULT_SETTINGS, isLanguageEnabled, OUTPUT_TOGGLE_ICONS, parseSettings
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('saved settings', () => {
-  it('defaults output languages to ANSI, normalizes saved lists and preserves an empty list', () => {
+  it('migrates ordered prompt patterns and preserves each enabled state on reload', () => {
+    const settings = parseSettings({ terminalPromptPatterns: '^first\\$\r\n\r\n^second\\$' });
+    expect(settings.terminalPromptPatterns.slice(0, 2).map(({ source, enabled }) => [source, enabled])).toEqual([
+      ['^first\\$', true], ['^second\\$', true],
+    ]);
+    expect(settings.terminalPromptPatterns.slice(2)).toEqual(parseSettings(null).terminalPromptPatterns);
+    settings.terminalPromptPatterns[1]!.enabled = false;
+    settings.terminalPromptPatterns.find(({ id }) => id === 'zsh-macos')!.enabled = false;
+    expect(parseSettings(JSON.parse(JSON.stringify(settings))).terminalPromptPatterns).toEqual(settings.terminalPromptPatterns);
+    expect(parseSettings(null).terminalPromptPatterns.find(({ id }) => id === 'zsh-macos')?.enabled).toBe(true);
+  });
+
+  it('normalizes and preserves command languages independently of other lists', () => {
     const defaults = parseSettings({});
-    expect(defaults.outputLanguages).toEqual(['ansi']);
+    expect(defaults.commandLanguages).toEqual(['sh', 'bash', 'zsh', 'csh', 'fish', 'powershell']);
+    const settings = parseSettings({ commandLanguages: [' SH, DASH ', 'dash\nPwSh'] });
+    expect(settings.commandLanguages).toEqual(['sh', 'dash', 'pwsh']);
+    expect(settings.languageIncludeList).toEqual(defaults.languageIncludeList);
+    expect(parseSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
+    expect(parseSettings({ commandLanguages: [] }).commandLanguages).toEqual([]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ commandLanguages: ['dash', 1] }).commandLanguages).toEqual(defaults.commandLanguages);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"commandLanguages"'));
+  });
+
+  it('normalizes saved output languages and preserves an empty list', () => {
+    const defaults = parseSettings({});
+    expect(defaults.outputLanguages).toEqual(['ansi', 'plaintext']);
     const settings = parseSettings({ outputLanguages: [' ANSI,Text ', 'JSON\nxml', 'json'] });
     expect(settings.outputLanguages).toEqual(['ansi', 'text', 'json', 'xml']);
     expect(parseSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
     expect(parseSettings({ outputLanguages: [] }).outputLanguages).toEqual([]);
     defaults.outputLanguages.length = 0;
-    expect(parseSettings(null).outputLanguages).toEqual(['ansi']);
+    expect(parseSettings(null).outputLanguages).toEqual(['ansi', 'plaintext']);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (const outputLanguages of ['ansi,json', null, ['json', 1]]) {
-      expect(parseSettings({ outputLanguages }).outputLanguages).toEqual(['ansi']);
+      expect(parseSettings({ outputLanguages }).outputLanguages).toEqual(['ansi', 'plaintext']);
     }
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"outputLanguages"'));
   });
@@ -32,6 +57,19 @@ describe('saved settings', () => {
       expect(parseSettings({ commandSpacing }).commandSpacing).toBe('middle');
     }
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"commandSpacing"'));
+  });
+
+  it('preserves independent inline prompt colors and migrates a shared choice to both themes', () => {
+    expect(parseSettings({}).colorInlinePrompts).toEqual({ light: true, dark: true });
+    for (const enabled of [false, true]) {
+      expect(parseSettings({ colorInlinePrompts: enabled }).colorInlinePrompts).toEqual({ light: enabled, dark: enabled });
+    }
+    const settings = parseSettings({ colorInlinePrompts: { light: true, dark: false } });
+    expect(parseSettings(JSON.parse(JSON.stringify(settings))).colorInlinePrompts).toEqual({ light: true, dark: false });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ colorInlinePrompts: { light: 'false', dark: false } }).colorInlinePrompts)
+      .toEqual({ light: true, dark: false });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"colorInlinePrompts.light"'));
   });
 
   it('keeps Hippo speech opt-in, round-trips the choice and reports invalid values', () => {
