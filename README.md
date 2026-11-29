@@ -6,7 +6,7 @@ Motto Code Block enhances the look of code blocks in Obsidian and displays termi
 
 ## Key feature demos
 
-<video src="https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01" controls></video>
+https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01
 
 [Watch the terminal output paste demo (MP4, 1 MB)](./screenshots/terminal_output_paste_demo.mp4)
 
