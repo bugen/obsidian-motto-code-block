@@ -1,0 +1,8 @@
+{
+  "name": "terminal-paste",
+  "shells": ["zsh", "fish", "bash"],
+  "output": {
+    "ansi": true,
+    "unicode": true
+  }
+}
