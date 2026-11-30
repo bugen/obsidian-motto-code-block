@@ -167,6 +167,38 @@ describe('saved settings', () => {
     }
   });
 
+  it('preserves the existing output shades unless an independent theme override is saved', () => {
+    expect(parseSettings({ showIcon: false }).outputBackgrounds).toMatchObject({
+      light: { background: 'darker', amount: 2 }, dark: { background: 'darker', amount: 5 },
+    });
+    const outputBackgrounds = {
+      light: { background: 'cooler', amount: 0, lightness: -30, color: '#abcdef' },
+      dark: { background: 'warmer', amount: 30, lightness: 30, color: '#234567' },
+    };
+    const settings = parseSettings({ outputBackgrounds });
+    expect(settings.outputBackgrounds).toEqual(outputBackgrounds);
+    expect(parseSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
+    expect(parseSettings({ outputBackgrounds: { light: { background: 'warmer', amount: 12 } } }).outputBackgrounds.light)
+      .toMatchObject({ background: 'warmer', amount: 12, lightness: 0 });
+  });
+
+  it('reports invalid output background values without discarding valid settings', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const [amount, lightness] of [[-1, -31], [31, 31], [1.5, 1.5], ['20', '20']]) {
+      const { outputBackgrounds } = parseSettings({
+        outputBackgrounds: {
+          light: { background: 'missing', amount, lightness, color: '#fff; color:red' },
+          dark: { background: 'lighter', amount: 10 },
+        },
+      });
+      expect(outputBackgrounds.light).toEqual(DEFAULT_SETTINGS.outputBackgrounds.light);
+      expect(outputBackgrounds.dark).toMatchObject({ background: 'lighter', amount: 10 });
+    }
+    for (const field of ['background', 'amount', 'lightness', 'color']) {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`outputBackgrounds.light.${field}`));
+    }
+  });
+
   it('round-trips every output icon and independent light/dark colors without sharing defaults', () => {
     for (const icon of OUTPUT_TOGGLE_ICONS) {
       const settings = parseSettings({

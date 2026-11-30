@@ -127,7 +127,7 @@ describe('settings tab', () => {
     for (const row of tab.containerEl.querySelectorAll<HTMLElement>('[data-motto-setting]')) {
       expect(terms).toContain(row.dataset.mottoSetting);
     }
-    for (const name of ['Custom background color', 'Custom title color', 'Output toggle color']) {
+    for (const name of ['Custom background color', 'Custom title color', 'Output background lightness', 'Custom output background color', 'Output toggle color']) {
       expect(terms).toContain(name);
     }
   });
@@ -307,6 +307,7 @@ describe('settings tab', () => {
     expect(marked()).toEqual([
       'Icon size', 'Language label style', 'Header background', 'Custom background color',
       'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color', 'Color inline prompts',
+      'Output background', 'Output background amount',
       'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color',
     ]);
     expect(row('Icon size').querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Light');
@@ -317,6 +318,73 @@ describe('settings tab', () => {
     expect(marked()).not.toContain('Custom background color');
     expect(marked()).not.toContain('Custom title color');
     expect(marked()).not.toContain('Output toggle color');
+  });
+
+  it('switches between output background controls, saves each theme separately, and restores defaults', async () => {
+    const { tab, row, change, reset, saved } = fixture(true);
+    const background = 'Output background';
+    const amount = 'Output background amount';
+    const custom = 'Custom output background color';
+    const slider = () => row(amount).querySelector('input');
+    const choice = () => row(background).querySelector('select')?.value;
+    const lastSaved = () => saved[saved.length - 1]?.outputBackgrounds;
+    expect(slider()).toMatchObject({ type: 'range', min: '0', max: '30', step: '1', value: '2' });
+    change(background, 'warmer');
+    await vi.waitFor(() => { expect(lastSaved()?.light.background).toBe('warmer'); });
+    change(amount, '30');
+    await vi.waitFor(() => { expect(lastSaved()?.light.amount).toBe(30); });
+    change('Editing theme', 'dark');
+    await vi.waitFor(() => { expect(slider()?.value).toBe('5'); });
+    change(background, 'custom');
+    await vi.waitFor(() => { expect(row(custom).querySelector('input')?.type).toBe('color'); });
+    expect(tab.containerEl.querySelector(`[data-motto-setting="${amount}"]`)).toBeNull();
+    change(custom, '#234567');
+    await vi.waitFor(() => {
+      expect(lastSaved()).toMatchObject({
+        light: { background: 'warmer', amount: 30 }, dark: { background: 'custom', color: '#234567' },
+      });
+    });
+    change('Editing theme', 'light');
+    await vi.waitFor(() => { expect(choice()).toBe('warmer'); });
+    expect(slider()?.value).toBe('30');
+    reset(amount);
+    await vi.waitFor(() => { expect(slider()?.value).toBe('2'); });
+    reset(background);
+    await vi.waitFor(() => { expect(choice()).toBe('darker'); });
+    change('Command blocks', false);
+    await vi.waitFor(() => { expect(slider()?.disabled).toBe(true); });
+  });
+
+  it('only shows output lightness for warmer and cooler and saves it separately from tint and theme', async () => {
+    const { plugin, tab, row, change, reset } = fixture();
+    const background = 'Output background';
+    const lightness = 'Output background lightness';
+    const slider = () => tab.containerEl.querySelector<HTMLInputElement>(`[data-motto-setting="${lightness}"] input`);
+    expect(slider()).toBeNull();
+    change(background, 'warmer');
+    await vi.waitFor(() => {
+      expect(slider()).toMatchObject({ type: 'range', min: '-30', max: '30', step: '1', value: '0' });
+    });
+    change(lightness, '-30');
+    await vi.waitFor(() => {
+      expect(plugin.settings.outputBackgrounds.light).toMatchObject({ amount: 2, lightness: -30 });
+    });
+    change('Editing theme', 'dark');
+    await vi.waitFor(() => { expect(slider()).toBeNull(); });
+    change(background, 'cooler');
+    await vi.waitFor(() => { expect(slider()?.value).toBe('0'); });
+    change(lightness, '30');
+    await vi.waitFor(() => { expect(plugin.settings.outputBackgrounds.dark.lightness).toBe(30); });
+    change(background, 'lighter');
+    await vi.waitFor(() => { expect(slider()).toBeNull(); });
+    change(background, 'custom');
+    await vi.waitFor(() => { expect(row('Custom output background color')).toBeDefined(); });
+    expect(slider()).toBeNull();
+    change('Editing theme', 'light');
+    await vi.waitFor(() => { expect(slider()?.value).toBe('-30'); });
+    reset(lightness);
+    await vi.waitFor(() => { expect(slider()?.value).toBe('0'); });
+    expect(plugin.settings.outputBackgrounds.dark.lightness).toBe(30);
   });
 
   it('updates only the affected theme controls while retaining common inputs, focus and scroll', async () => {

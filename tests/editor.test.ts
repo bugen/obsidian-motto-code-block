@@ -266,6 +266,34 @@ describe('live preview headers', () => {
     expect(view.state.doc.toString()).toBe(doc.slice(0, closing) + 'pwd\n' + doc.slice(closing));
   });
 
+  it('updates both theme background mixes for rendered and editable paired output', () => {
+    const doc = 'Intro\n\n```sh cmd\npwd\n```\n```ansi expand\nresult\n```';
+    const { view, updateSettings } = fixture(true, doc);
+    const mix = (mode: 'light' | 'dark') => view.dom.style.getPropertyValue(`--motto-output-${mode}-mix`);
+    const shade = (mode: 'light' | 'dark') => view.dom.style.getPropertyValue(`--motto-output-${mode}-shade`);
+    const output = view.dom.querySelector('.motto-command-output');
+    expect(output).not.toBeNull();
+    expect(mix('light')).toBe('black 2%');
+    expect(mix('dark')).toBe('black 5%');
+    updateSettings(parseSettings({ outputBackgrounds: {
+      light: { background: 'lighter', amount: 12, lightness: 15 },
+      dark: { background: 'cooler', amount: 25, lightness: -15 },
+    } }));
+    expect(view.dom.querySelector('.motto-command-output')).toBe(output);
+    expect(mix('light')).toBe('white 12%');
+    expect(shade('light')).toBe('black 0%');
+    expect(mix('dark')).toBe('#26adc4 25%');
+    expect(shade('dark')).toBe('black 15%');
+
+    view.dispatch({ selection: { anchor: doc.indexOf('result') } });
+    const sourceLine = view.dom.querySelector('.motto-command-output-source');
+    expect(sourceLine?.closest('.cm-editor')).toBe(view.dom);
+    updateSettings(parseSettings({ outputBackgrounds: { dark: { background: 'custom', color: '#234567', lightness: -15 } } }));
+    expect(mix('dark')).toBe('#234567 100%');
+    expect(shade('dark')).toBe('black 0%');
+    expect(view.dom.querySelector('.motto-command-output-source')).not.toBeNull();
+  });
+
   it('only changes one session and resets only the output paired with edited source', () => {
     const doc = [
       'Intro', '',

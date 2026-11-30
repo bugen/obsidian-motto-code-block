@@ -1,5 +1,8 @@
 export const COLOR_MODES = ['light', 'dark'] as const;
 export const HEADER_BACKGROUNDS = ['code', 'darker', 'lighter', 'custom'] as const;
+export const OUTPUT_BACKGROUNDS = ['darker', 'lighter', 'warmer', 'cooler', 'custom'] as const;
+export const MAX_OUTPUT_BACKGROUND_AMOUNT = 30;
+export const MAX_OUTPUT_BACKGROUND_LIGHTNESS = 30;
 export const ICON_SIZES = ['large', 'medium', 'small'] as const;
 export const LANGUAGE_LABEL_STYLES = ['default', 'emphasized'] as const;
 export const HEADER_DISPLAY_MODES = ['default', 'always', 'none'] as const;
@@ -14,6 +17,17 @@ export type LineNumberMode = typeof LINE_NUMBER_MODES[number];
 export type FoldState = typeof FOLD_STATES[number];
 export type OutputToggleIcon = typeof OUTPUT_TOGGLE_ICONS[number];
 export type CommandSpacing = typeof COMMAND_SPACING_MODES[number];
+
+export interface OutputBackgroundSettings {
+  background: typeof OUTPUT_BACKGROUNDS[number];
+  amount: number;
+  lightness: number;
+  color: string;
+}
+
+export function isTintedOutputBackground(background: OutputBackgroundSettings['background']): boolean {
+  return background === 'warmer' || background === 'cooler';
+}
 
 export interface OutputToggleStyleSettings {
   icon: OutputToggleIcon;
@@ -53,6 +67,7 @@ export interface MottoSettings {
   defaultFoldState: FoldState;
   partialFoldLines: number;
   headerStyles: Record<ColorMode, HeaderStyleSettings>;
+  outputBackgrounds: Record<ColorMode, OutputBackgroundSettings>;
   outputToggleStyles: Record<ColorMode, OutputToggleStyleSettings>;
 }
 
@@ -92,6 +107,10 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   headerStyles: {
     light: { ...DEFAULT_HEADER_STYLE },
     dark: { ...DEFAULT_HEADER_STYLE, backgroundColor: '#303030', titleColor: '#eeeeee' },
+  },
+  outputBackgrounds: {
+    light: { background: 'darker', amount: 2, lightness: 0, color: '#eeeeee' },
+    dark: { background: 'darker', amount: 5, lightness: 0, color: '#202020' },
   },
   outputToggleStyles: {
     light: { icon: 'eye', reverseIcons: false, overrideColor: false, color: '#222222' },
@@ -155,6 +174,38 @@ function parseTerminalPromptPatterns(value: unknown, defaults: TerminalPromptPat
     seen.add(pattern.id);
   }
   return patterns;
+}
+
+function parseOutputBackground(data: unknown, mode: ColorMode): OutputBackgroundSettings {
+  const style = { ...DEFAULT_SETTINGS.outputBackgrounds[mode] };
+  if (!isRecord(data)) {
+    console.warn(`[Motto Code Block] Invalid setting "outputBackgrounds.${mode}"; using defaults.`);
+    return style;
+  }
+  for (const key of ['background', 'amount', 'lightness', 'color'] as const) {
+    if (!(key in data)) continue;
+    const value = data[key];
+    switch (key) {
+      case 'background':
+        if (isChoice(value, OUTPUT_BACKGROUNDS)) { style[key] = value; continue; }
+        break;
+      case 'amount':
+      case 'lightness': {
+        const min = key === 'amount' ? 0 : -MAX_OUTPUT_BACKGROUND_LIGHTNESS;
+        const max = key === 'amount' ? MAX_OUTPUT_BACKGROUND_AMOUNT : MAX_OUTPUT_BACKGROUND_LIGHTNESS;
+        if (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max) {
+          style[key] = value;
+          continue;
+        }
+        break;
+      }
+      case 'color':
+        if (isHexColor(value)) { style[key] = value; continue; }
+        break;
+    }
+    console.warn(`[Motto Code Block] Invalid setting "outputBackgrounds.${mode}.${key}"; using its default.`);
+  }
+  return style;
 }
 
 function parseOutputToggleStyle(data: unknown, mode: ColorMode): OutputToggleStyleSettings {
@@ -232,6 +283,10 @@ export function parseSettings(data: unknown): MottoSettings {
     headerStyles: {
       light: { ...DEFAULT_SETTINGS.headerStyles.light },
       dark: { ...DEFAULT_SETTINGS.headerStyles.dark },
+    },
+    outputBackgrounds: {
+      light: { ...DEFAULT_SETTINGS.outputBackgrounds.light },
+      dark: { ...DEFAULT_SETTINGS.outputBackgrounds.dark },
     },
     outputToggleStyles: {
       light: { ...DEFAULT_SETTINGS.outputToggleStyles.light },
@@ -315,6 +370,17 @@ export function parseSettings(data: unknown): MottoSettings {
     } else {
       for (const mode of COLOR_MODES) {
         if (mode in data.headerStyles) settings.headerStyles[mode] = parseHeaderStyle(data.headerStyles[mode], mode);
+      }
+    }
+  }
+  if ('outputBackgrounds' in data) {
+    if (!isRecord(data.outputBackgrounds)) {
+      console.warn('[Motto Code Block] Invalid setting "outputBackgrounds"; using defaults.');
+    } else {
+      for (const mode of COLOR_MODES) {
+        if (mode in data.outputBackgrounds) {
+          settings.outputBackgrounds[mode] = parseOutputBackground(data.outputBackgrounds[mode], mode);
+        }
       }
     }
   }

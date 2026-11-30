@@ -1,6 +1,6 @@
 import type { CodeBlock, CommandSessionPosition } from './codeblock';
 import { formatCommandPrompt, splitCommands, type CommandRange } from './commands';
-import { cloneCodeRange, commandOutputPreview, commandPrompt, commandTools, inlinePromptColorClasses, setOutputToggle } from './command-render';
+import { cloneCodeRange, commandOutputPreview, commandPrompt, commandTools, inlinePromptColorClasses, outputBackgroundMixProperties, setOutputToggle } from './command-render';
 import type { FoldState, MottoSettings } from './settings';
 import { destroyHippoSpeech } from './hippo-speech';
 import { createEl } from './dom';
@@ -139,7 +139,10 @@ export class ReadingOutputView {
     pre.classList.add('motto-command-native');
   }
 
-  setOpen(open: boolean, preview: number | undefined, expand: () => void, session?: CommandSessionPosition): void {
+  setOpen(
+    open: boolean, preview: number | undefined, expand: () => void,
+    backgrounds: MottoSettings['outputBackgrounds'], session?: CommandSessionPosition,
+  ): void {
     this.expand = expand;
     if (this.view && this.preview !== preview) {
       this.view.destroy();
@@ -152,6 +155,7 @@ export class ReadingOutputView {
       this.pre.before(this.view.element);
     }
     if (this.view) {
+      for (const [name, value] of outputBackgroundMixProperties(backgrounds)) this.view.element.style.setProperty(name, value);
       if (session) this.view.element.dataset.commandSession = session;
       else delete this.view.element.dataset.commandSession;
       this.view.element.hidden = !open || this.pre.hidden;

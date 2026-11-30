@@ -8,7 +8,7 @@ import { shouldShowHeader, type FoldState, type MottoSettings } from './settings
 import { createLineNumber, lineNumberWidth, shouldShowLineNumbers } from './line-numbers';
 import { hasFoldableHeader, initialOutputState, nextFoldState, nextOutputState, noteFoldOverride, noteOutputOverride, outputPreviewLineCount, previewLineCount, resolveFoldState, type NoteFoldAction, type OutputState } from './folding';
 import { formatCommandPrompt, splitCommands, type CommandPrompt, type CommandRange } from './commands';
-import { ansiPreview, commandOutputPreview, commandPrompt, commandTools, inlinePromptColorClasses, outputToggleClasses, setOutputToggle, terminalDeleteButton, terminalEditButton } from './command-render';
+import { ansiPreview, commandOutputPreview, commandPrompt, commandTools, inlinePromptColorClasses, outputBackgroundMixProperties, outputToggleClasses, setOutputToggle, terminalDeleteButton, terminalEditButton } from './command-render';
 import { destroyHippoSpeech } from './hippo-speech';
 import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
@@ -1137,7 +1137,13 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
   return {
     extension: [
       field,
-      EditorView.editorAttributes.of(() => ({ class: inlinePromptColorClasses(getSettings().colorInlinePrompts).join(' ') })),
+      EditorView.editorAttributes.of(() => {
+        const settings = getSettings();
+        return {
+          class: inlinePromptColorClasses(settings.colorInlinePrompts).join(' '),
+          style: outputBackgroundMixProperties(settings.outputBackgrounds).map(([name, value]) => `${name}: ${value}`).join('; '),
+        };
+      }),
       Prec.high(EditorView.domEventHandlers({ paste: (event, view) => pasteAnsi(event, view, getSettings()) })),
       Prec.high(keymap.of([{
         key: 'Mod-a',

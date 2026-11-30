@@ -578,6 +578,27 @@ describe('reading mode headers', () => {
     expect(pane.scrollTop).toBe(55);
   });
 
+  it('updates the theme mixes on a mounted partial output without recoloring standalone ANSI', async () => {
+    const { renderer, context, updateSettings } = fixture(
+      '```sh cmd\npwd\n```\n```ansi expand:1\nfirst\nsecond\n```\n\n```ansi\nstandalone\n```',
+    );
+    const shell = block('pwd', 'sh');
+    const paired = block('first\nsecond', 'ansi');
+    const standalone = block('standalone', 'ansi');
+    for (const { section } of [shell, paired, standalone]) await renderer.process(section, context);
+    const output = paired.section.querySelector<HTMLElement>('.motto-command-output-partial');
+    expect(output?.style.getPropertyValue('--motto-output-light-mix')).toBe('black 2%');
+    updateSettings(parseSettings({ outputBackgrounds: {
+      light: { background: 'warmer', amount: 20, lightness: 12 }, dark: { background: 'custom', color: '#234567' },
+    } }));
+    expect(paired.section.querySelector('.motto-command-output-partial')).toBe(output);
+    expect(output?.style.getPropertyValue('--motto-output-light-mix')).toBe('#ff992e 20%');
+    expect(output?.style.getPropertyValue('--motto-output-light-shade')).toBe('white 12%');
+    expect(output?.style.getPropertyValue('--motto-output-dark-mix')).toBe('#234567 100%');
+    const ansi = standalone.section.querySelector<HTMLElement>('.motto-ansi-standalone');
+    expect(ansi?.style.getPropertyValue('--motto-output-light-mix')).toBe('');
+  });
+
   it('opens full paired outputs, preserves manual toggles, and restores fence and setting defaults', async () => {
     const { renderer, context } = fixture([
       '```js title:Default\none()\ntwo()\n```',

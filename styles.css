@@ -1009,16 +1009,22 @@ body.theme-dark .motto-output-icon-dark { display: inline-flex; }
 
 .motto-ansi-view,
 .motto-command-output-source {
-  --motto-output-darken: 0%;
-  --motto-output-background: color-mix(in srgb, var(--code-background), black var(--motto-output-darken));
+  --motto-output-mix: black 0%;
+  --motto-output-background: color-mix(in srgb, var(--code-background), var(--motto-output-mix));
   background: var(--motto-output-background);
 }
 
-.motto-command-output,
-.motto-command-output-source { --motto-output-darken: 2%; }
+:is(.motto-command-output, .motto-command-output-source) {
+  --motto-output-mix: var(--motto-output-light-mix, black 2%);
+  --motto-output-shade: var(--motto-output-light-shade, black 0%);
+  --motto-output-background: color-mix(in srgb,
+    color-mix(in srgb, var(--code-background), var(--motto-output-mix)), var(--motto-output-shade));
+}
 
-body.theme-dark .motto-command-output,
-body.theme-dark .motto-command-output-source { --motto-output-darken: 5%; }
+body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
+  --motto-output-mix: var(--motto-output-dark-mix, black 5%);
+  --motto-output-shade: var(--motto-output-dark-shade, black 0%);
+}
 
 :is(.motto-ansi-view, .motto-terminal-paste-lines) {
   --motto-ansi-black: var(--color-base-100);

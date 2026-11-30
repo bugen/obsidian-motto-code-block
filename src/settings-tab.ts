@@ -7,9 +7,9 @@ import { createEl } from './dom';
 import { compilePromptPatterns, type TerminalPromptPattern } from './terminal-prompt';
 import {
   COLOR_MODES, COMMAND_SPACING_MODES, DEFAULT_SETTINGS, FOLD_STATES, HEADER_BACKGROUNDS, HEADER_DISPLAY_MODES,
-  ICON_SIZES, LANGUAGE_LABEL_STYLES, LINE_NUMBER_MODES, OUTPUT_TOGGLE_ICONS,
-  isChoice, isPositiveInteger, normalizeLanguageList,
-  type ColorMode, type HeaderStyleSettings, type MottoSettings, type OutputToggleStyleSettings,
+  ICON_SIZES, LANGUAGE_LABEL_STYLES, LINE_NUMBER_MODES, MAX_OUTPUT_BACKGROUND_AMOUNT, MAX_OUTPUT_BACKGROUND_LIGHTNESS,
+  OUTPUT_BACKGROUNDS, OUTPUT_TOGGLE_ICONS, isChoice, isPositiveInteger, isTintedOutputBackground, normalizeLanguageList,
+  type ColorMode, type HeaderStyleSettings, type MottoSettings, type OutputBackgroundSettings, type OutputToggleStyleSettings,
 } from './settings';
 
 type ChoiceKey = 'headerDisplay' | 'lineNumbers' | 'defaultFoldState' | 'commandSpacing';
@@ -67,8 +67,8 @@ export class MottoSettingsTab extends PluginSettingTab {
             'Terminal prompt patterns', 'Ignored terminal command suffixes',
           ], (parent) => this.addCommands(parent)),
           this.customSettings('Output', [
-            'Output languages', 'Output toggle icon', 'Reverse output toggle icons',
-            'Override output toggle color', 'Output toggle color', 'Tap my hip-po!',
+            'Output languages', 'Output background', 'Output background amount', 'Output background lightness', 'Custom output background color',
+            'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color', 'Tap my hip-po!',
           ], (parent) => this.addOutput(parent)),
         ],
       },
@@ -311,6 +311,7 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addLanguageList(output, 'outputLanguages', 'Output languages',
       'Fence languages treated as command output when immediately after a configured command block. Default: ansi and plaintext, which includes unlabelled blocks. Add text, json or xml as needed. Separate with commas, spaces or new lines; case-insensitive, exact names only. Language eligibility and exclude still apply. Empty disables output pairing.',
       noCommands);
+    this.addThemeGroup(output, (parent, mode, refresh) => this.addOutputBackground(parent, mode, refresh));
     this.addThemeGroup(output, (parent, mode, refresh) => this.addOutputToggleAppearance(parent, mode, refresh));
     this.addToggle(output, 'tapMyHippo', 'Tap my hip-po!',
       'Let Hippo blocks and Hippo output toggles speak.');
@@ -597,6 +598,48 @@ export class MottoSettingsTab extends PluginSettingTab {
           await this.saveStyle(mode, { titleColor: value });
         });
       }).addExtraButton(this.resetStyleButton(mode, 'titleColor', refresh));
+    }
+  }
+
+  private addOutputBackground(parent: HTMLElement, mode: ColorMode, refresh: () => void): void {
+    const style = this.motto.settings.outputBackgrounds[mode];
+    const disabled = () => !this.motto.settings.commandBlocks;
+    const update = (patch: Partial<OutputBackgroundSettings>, afterSave?: () => void) => this.save((settings) => ({
+      ...settings, outputBackgrounds: { ...settings.outputBackgrounds, [mode]: { ...settings.outputBackgrounds[mode], ...patch } },
+    }), afterSave);
+    const reset = (key: keyof OutputBackgroundSettings) => this.resetButton(
+      () => update({ [key]: DEFAULT_SETTINGS.outputBackgrounds[mode][key] }, refresh),
+      () => this.motto.settings.outputBackgrounds[mode][key] !== DEFAULT_SETTINGS.outputBackgrounds[mode][key],
+    );
+    const addSlider = (key: 'amount' | 'lightness', name: string, description: string, min: number, max: number) => {
+      this.createSetting(parent, name, disabled, mode).setDesc(description).addSlider((slider) => {
+        slider.sliderEl.setAttribute('aria-label', name);
+        slider.setLimits(min, max, 1).setValue(style[key]).onChange((value) => update({ [key]: value }));
+        if (requireApiVersion('1.13.0')) slider.setDisplayFormat((value) => `${value}%`);
+        else slider.setDynamicTooltip();
+      }).addExtraButton(reset(key));
+    };
+    this.createSetting(parent, 'Output background', disabled, mode)
+      .setDesc('Change the background of paired output only, relative to the code block background or using a fixed color.')
+      .addDropdown((dropdown) => {
+        dropdown.addOptions({ darker: 'Darker', lighter: 'Lighter', warmer: 'Warmer', cooler: 'Cooler', custom: 'Custom color' })
+          .setValue(style.background).onChange(async (value) => {
+            if (!isChoice(value, OUTPUT_BACKGROUNDS)) return this.invalidChoice();
+            await update({ background: value }, refresh);
+          });
+      }).addExtraButton(reset('background'));
+    if (style.background === 'custom') {
+      this.createSetting(parent, 'Custom output background color', disabled, mode).addColorPicker((picker) => {
+        picker.setValue(style.color).onChange((value) => update({ color: value }));
+      }).addExtraButton(reset('color'));
+    } else {
+      addSlider('amount', 'Output background amount',
+        'Strength of this adjustment relative to the code block background.', 0, MAX_OUTPUT_BACKGROUND_AMOUNT);
+      if (isTintedOutputBackground(style.background)) {
+        addSlider('lightness', 'Output background lightness',
+          'Adjust the resulting background separately from the tint. Negative values darken it; positive values lighten it.',
+          -MAX_OUTPUT_BACKGROUND_LIGHTNESS, MAX_OUTPUT_BACKGROUND_LIGHTNESS);
+      }
     }
   }
 

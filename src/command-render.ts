@@ -4,7 +4,7 @@ import { decodeAnsiSource } from './ansi-text';
 import { copyCode, createExpandFooter } from './render';
 import type { CodeBlock } from './codeblock';
 import type { CommandPrompt } from './commands';
-import { COLOR_MODES, type MottoSettings, type OutputToggleIcon } from './settings';
+import { COLOR_MODES, isTintedOutputBackground, type MottoSettings, type OutputToggleIcon } from './settings';
 import { ReadingCodeLayout, shouldShowLineNumbers } from './line-numbers';
 import hippoIcon from './hippo.svg';
 import { replyToHippo, updateHippoSpeech } from './hippo-speech';
@@ -12,6 +12,19 @@ import { createEl, createFragment } from './dom';
 
 export function inlinePromptColorClasses(colors: MottoSettings['colorInlinePrompts']): string[] {
   return COLOR_MODES.filter((mode) => colors[mode]).map((mode) => `motto-color-inline-prompts-${mode}`);
+}
+
+export function outputBackgroundMixProperties(styles: MottoSettings['outputBackgrounds']): [string, string][] {
+  const colors = { darker: 'black', lighter: 'white', warmer: '#ff992e', cooler: '#26adc4' };
+  return COLOR_MODES.flatMap((mode): [string, string][] => {
+    const { background, amount, lightness, color } = styles[mode];
+    const mix = background === 'custom' ? `${color} 100%` : `${colors[background]} ${amount}%`;
+    const shade = isTintedOutputBackground(background) ? lightness : 0;
+    return [
+      [`--motto-output-${mode}-mix`, mix],
+      [`--motto-output-${mode}-shade`, `${shade > 0 ? 'white' : 'black'} ${Math.abs(shade)}%`],
+    ];
+  });
 }
 
 export function commandPrompt(

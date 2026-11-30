@@ -422,7 +422,8 @@ export class ReadingHeaders {
         output = new ReadingOutputView(pre, mount.block, expand);
         mount.layout = output;
       }
-      output.setOpen(state.open && owner.foldState === 'expanded', preview, expand, owner.block.terminal?.session);
+      output.setOpen(state.open && owner.foldState === 'expanded', preview, expand,
+        settings.outputBackgrounds, owner.block.terminal?.session);
       return;
     }
     if (settings.commandBlocks && mount.block.terminal?.output) {

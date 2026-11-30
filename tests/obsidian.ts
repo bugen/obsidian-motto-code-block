@@ -272,6 +272,31 @@ class DropdownControl {
   }
 }
 
+class SliderControl {
+  readonly sliderEl: HTMLInputElement;
+
+  constructor(parent: HTMLElement) {
+    this.sliderEl = document.createElement('input');
+    this.sliderEl.type = 'range';
+    parent.append(this.sliderEl);
+  }
+
+  setLimits(min: number, max: number, step: number): this {
+    this.sliderEl.min = String(min);
+    this.sliderEl.max = String(max);
+    this.sliderEl.step = String(step);
+    return this;
+  }
+
+  setValue(value: number): this { this.sliderEl.value = String(value); return this; }
+  setDisplayFormat(): this { return this; }
+  setDynamicTooltip(): this { return this; }
+  onChange(callback: (value: number) => unknown): this {
+    this.sliderEl.addEventListener('change', () => { void callback(Number(this.sliderEl.value)); });
+    return this;
+  }
+}
+
 class ExtraButtonControl {
   readonly extraSettingsEl: HTMLButtonElement;
 
@@ -364,6 +389,10 @@ export class Setting {
   }
   addColorPicker(callback: (control: TextControl) => void): this {
     callback(new TextControl(this.controlEl, 'color'));
+    return this;
+  }
+  addSlider(callback: (control: SliderControl) => void): this {
+    callback(new SliderControl(this.controlEl));
     return this;
   }
   addExtraButton(callback: (control: ExtraButtonControl) => void): this {
