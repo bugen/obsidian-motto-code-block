@@ -6,6 +6,9 @@ Motto Code Block enhances the look of code blocks in Obsidian and displays termi
 
 ## Key feature demos
 
+> [!WARNING] Experimental feature
+> The [terminal output paste](#terminal-output-paste) demo shows an experimental feature that is currently reliable only with standard Bash prompts.
+
 https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01
 
 [Watch the terminal output paste demo (MP4, 1 MB)](./screenshots/terminal_output_paste_demo.mp4)
@@ -16,7 +19,7 @@ https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01
 - [ANSI block](#ansi-block): Display terminal colors and styles.
 - [Command Block](#command-block): Display commands and their collapsible output.
 - [Session of Command Blocks](#session-of-command-blocks): Manage consecutive Command Blocks together.
-- [Terminal output paste](#terminal-output-paste): Turn a copied transcript into editable Markdown.
+- [(Experimental) Terminal output paste](#terminal-output-paste): Turn a copied transcript into editable Markdown.
 
 References:
 
@@ -174,6 +177,9 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 > In Live Preview, hover over a Command Block to reveal its delete button. Click it to remove that block and its paired output from the session.
 
 ## Terminal output paste
+
+> [!WARNING] Experimental feature
+> Terminal output paste is currently reliable only with standard Bash prompts. Other prompts may require extra configuration or may not work correctly yet.
 
 [Watch the demo](#key-feature-demos) to see how to paste a terminal transcript into Obsidian and toggle its output.
 
