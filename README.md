@@ -6,8 +6,8 @@ Motto Code Block enhances the look of code blocks in Obsidian and displays termi
 
 ## Key feature demos
 
-> [!WARNING] Experimental feature
-> The [terminal output paste](#terminal-output-paste) demo shows an experimental feature that is currently reliable only with standard Bash prompts.
+> [!WARNING]
+> **Experimental:** [Terminal output paste](#terminal-output-paste) is currently reliable only with standard Bash prompts.
 
 https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01
 
@@ -178,8 +178,8 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 
 ## Terminal output paste
 
-> [!WARNING] Experimental feature
-> Terminal output paste is currently reliable only with standard Bash prompts. Other prompts may require extra configuration or may not work correctly yet.
+> [!WARNING]
+> **Experimental:** Terminal output paste is currently reliable only with standard Bash prompts. Other prompts may require extra configuration or may not work correctly yet.
 
 [Watch the demo](#key-feature-demos) to see how to paste a terminal transcript into Obsidian and toggle its output.
 
