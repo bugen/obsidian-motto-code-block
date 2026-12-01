@@ -1026,7 +1026,7 @@ body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
   --motto-output-shade: var(--motto-output-dark-shade, black 0%);
 }
 
-:is(.motto-ansi-view, .motto-terminal-paste-lines) {
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) {
   --motto-ansi-black: var(--color-base-100);
   --motto-ansi-red: var(--color-red);
   --motto-ansi-green: var(--color-green);
@@ -1057,17 +1057,132 @@ body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
   line-height: var(--line-height-normal, 1.5);
 }
 
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-bold { font-weight: bold; }
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-dim { opacity: 0.5; }
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-italic { font-style: italic; }
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-hidden { visibility: hidden; }
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-underline { text-decoration: underline; }
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-strikethrough { text-decoration: line-through; }
-:is(.motto-ansi-view, .motto-terminal-paste-lines) .motto-ansi-underline.motto-ansi-strikethrough {
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-bold { font-weight: bold; }
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-dim { opacity: 0.5; }
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-italic { font-style: italic; }
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-hidden { visibility: hidden; }
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-underline { text-decoration: underline; }
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-strikethrough { text-decoration: line-through; }
+:is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) .motto-ansi-underline.motto-ansi-strikethrough {
   text-decoration: underline line-through;
 }
 
 .motto-terminal-paste-modal { --modal-width: 680px; }
+
+.motto-terminal-session-modal {
+  --motto-session-command: var(--color-green);
+  --motto-session-output: var(--color-blue);
+}
+
+body:not(.is-mobile) .modal.motto-terminal-session-modal {
+  --modal-width: 1200px;
+  --modal-max-width: calc(100vw - 32px);
+  width: var(--modal-width);
+  max-width: var(--modal-max-width);
+  box-sizing: border-box;
+}
+
+.motto-terminal-session-modal .modal-content { position: relative; }
+
+.motto-session-tabs {
+  display: flex;
+  gap: var(--size-4-1, 4px);
+  border-block-end: 1px solid var(--background-modifier-border);
+  padding-block-end: var(--size-4-2, 8px);
+  margin-block-end: var(--size-4-2, 8px);
+}
+
+.motto-session-tabs [aria-selected="true"] { color: var(--text-accent); }
+
+.motto-session-panel {
+  max-block-size: min(60vh, 36rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.motto-session-transcript { container-type: inline-size; }
+.motto-session-range {
+  --motto-session-range-color: var(--motto-session-output);
+  --motto-output-background: color-mix(in srgb, var(--motto-session-range-color) 7%, var(--background-primary));
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--motto-output-background);
+}
+
+.motto-session-range.is-command { --motto-session-range-color: var(--motto-session-command); }
+.motto-session-range + .motto-session-range { margin-block-start: 2px; }
+.motto-session-row {
+  display: grid;
+  grid-template-columns: var(--motto-session-gutter) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 2px 6px;
+  padding: 2px 5px;
+}
+
+.motto-session-line-number, .motto-session-row > code, .motto-session-prompt-popup > code {
+  padding: 3px 0;
+  font: var(--font-smaller)/1.5 var(--font-monospace);
+}
+
+.motto-session-line-number { color: var(--text-muted); text-align: end; user-select: none; }
+.motto-session-row > code, .motto-session-prompt-popup > code {
+  background: none;
+  color: var(--text-normal);
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+
+.motto-session-row-actions {
+  display: flex;
+  justify-self: end;
+  gap: 4px;
+  user-select: none;
+}
+
+.motto-terminal-session-modal .motto-session-row-actions button {
+  block-size: 24px;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.motto-terminal-session-modal .motto-session-row-actions button:disabled { opacity: .35; }
+.motto-terminal-session-modal .motto-session-row-actions [data-action="type"] {
+  min-inline-size: 76px;
+  padding-inline: 5px;
+  color: var(--motto-session-range-color);
+  background: color-mix(in srgb, var(--motto-session-range-color) 14%, var(--background-primary));
+  font-size: var(--font-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.motto-session-row-actions .svg-icon { width: 14px; height: 14px; }
+.motto-session-prompt-prefix { color: var(--text-accent); }
+.motto-session-prompt-prefix.is-editing { border-inline-end: 2px solid var(--interactive-accent); }
+.motto-terminal-session-modal .is-error { color: var(--text-error); }
+
+.motto-session-prompt-popup {
+  position: absolute;
+  z-index: 1;
+  inline-size: min(335px, 100%);
+  box-sizing: border-box;
+  padding: var(--size-4-2, 8px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+}
+
+.motto-session-prompt-popup > code { display: block; max-block-size: 6rem; overflow: auto; }
+.motto-session-prompt-popup > :last-child { display: flex; align-items: center; gap: 8px; }
+.motto-session-prompt-popup input { flex: 1; min-inline-size: 0; }
+.motto-terminal-session-preview.markdown-preview-view { padding: 4px; }
+
+@container (width < 640px) {
+  .motto-session-row.is-start > .motto-session-row-actions { grid-column: 1 / -1; grid-row: 1; }
+  .motto-session-row.is-start > :is(.motto-session-line-number, code) { grid-row: 2; }
+}
 
 .motto-terminal-paste-header,
 .motto-terminal-paste-footer {
@@ -1223,7 +1338,7 @@ body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
   margin-block-end: 0;
 }
 
-body.theme-dark :is(.motto-ansi-view, .motto-terminal-paste-lines) { --motto-ansi-bright-tone: white; }
+body.theme-dark :is(.motto-ansi-view, .motto-terminal-paste-lines, .motto-session-transcript) { --motto-ansi-bright-tone: white; }
 
 .motto-output-tools { position: absolute; z-index: 2; top: 8px; right: 12px; display: flex; gap: 8px; }
 .markdown-rendered .motto-command-output > .motto-output-tools { right: 15px; }

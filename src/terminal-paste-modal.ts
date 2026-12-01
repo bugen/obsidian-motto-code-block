@@ -87,7 +87,7 @@ export class TerminalPasteModal extends Modal {
     const paste = actions.createEl('button');
     paste.type = 'button';
     paste.className = 'mod-cta';
-    paste.textContent = 'Paste from selected line';
+    paste.textContent = this.mode === undefined ? 'Continue to session editor' : 'Paste from selected line';
     paste.disabled = true;
 
     const renderAnsiLine = createAnsiRenderer(this.contentEl.ownerDocument);

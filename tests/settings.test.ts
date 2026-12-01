@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, isLanguageEnabled, OUTPUT_TOGGLE_ICONS, parseSettings } from '../src/settings';
+import { terminalContinuationMatcher } from '../src/terminal-continuation';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -14,6 +15,19 @@ describe('saved settings', () => {
     settings.terminalPromptPatterns.find(({ id }) => id === 'zsh-macos')!.enabled = false;
     expect(parseSettings(JSON.parse(JSON.stringify(settings))).terminalPromptPatterns).toEqual(settings.terminalPromptPatterns);
     expect(parseSettings(null).terminalPromptPatterns.find(({ id }) => id === 'zsh-macos')?.enabled).toBe(true);
+  });
+
+  it.each([true, false])('updates the saved Zsh continuation preset without changing its enabled state (%s)', (enabled) => {
+    const custom = { id: 'custom-1', source: '^more> ', enabled: true };
+    const { terminalContinuationPatterns } = parseSettings({
+      terminalContinuationPatterns: [custom, {
+        id: 'zsh-state', enabled,
+        source: String.raw`^(?:if|then|elif|else|for|while|until|select|case|repeat|function|foreach|pipe)(?: +(?:if|then|elif|else|for|while|until|select|case|repeat|function|foreach|pipe))*>(?:[ \t]|$)`,
+      }],
+    });
+    const match = terminalContinuationMatcher(terminalContinuationPatterns);
+    expect(match('heredoc> EOL', 'sh', '')).toBe(enabled ? 'heredoc> '.length : 0);
+    expect(match('more> EOL', 'sh', '')).toBe('more> '.length);
   });
 
   it('normalizes and preserves command languages independently of other lists', () => {

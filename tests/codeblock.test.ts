@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isCodeBlockEnabled, parseCodeBlocks, parseInfo } from '../src/codeblock';
-import { splitCommands } from '../src/commands';
+import { commandCopyText, splitCommands } from '../src/commands';
 import { DEFAULT_SETTINGS, parseSettings } from '../src/settings';
 
 describe('Hippo blocks', () => {
@@ -340,6 +340,22 @@ describe('command blocks', () => {
     [' \n\n', []],
   ])('splits commands and preserves continuations in %j', (text, expected) => {
     expect(splitCommands(text, 'bash').map(({ from, to }) => text.slice(from, to))).toEqual(expected);
+  });
+
+  it.each([
+    ['sh', '', 'if true\n>   echo ok\n>output.log echo done\n> fi', 'if true\n  echo ok\n>output.log echo done\nfi'],
+    ['sh', '', 'for i in a\nfor> do\nfor pipe>   cat\nfor> done', 'for i in a\ndo\n  cat\ndone'],
+    ['sh', ' prompt-text:"host ~>"', 'if true\n            echo ok\n        end', 'if true\n    echo ok\nend'],
+    ['sh', '', 'echo \\\n  indented', 'echo \\\n  indented'],
+    ['powershell', '', 'Write-Output `\n>>   hello', 'Write-Output `\n  hello'],
+  ])('keeps multiline source intact and removes only continuation prefixes when copying (%s)', (language, info, raw, expected) => {
+    const [block] = parseCodeBlocks(`\`\`\`${language} cmd multiline${info}\n${raw}\n\`\`\``).blocks;
+    expect(block!.text).toBe(raw);
+    const commands = splitCommands(block!.text, language, block!.terminal?.multiline);
+    expect(commands).toHaveLength(1);
+    expect(commandCopyText(block!, commands[0])).toBe(expected);
+    const [legacy] = parseCodeBlocks(`\`\`\`${language} cmd${info}\n${raw}\n\`\`\``).blocks;
+    expect(commandCopyText(legacy!)).toBe(raw);
   });
 
   it.each([

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCodeBlocks } from '../src/codeblock';
+import { commandCopyText } from '../src/commands';
 import {
   compilePromptPatterns, createPromptDetector, DEFAULT_TERMINAL_PROMPT_PATTERNS, type PromptDetector,
 } from '../src/terminal-prompt';
@@ -149,12 +150,52 @@ describe('terminal transcript parsing', () => {
   });
 
   it.each([
-    ['demo@host:~$ echo \\\n>   hello\nhello\ndemo@host:~$ pwd', 'echo \\\n  hello', 'sh'],
-    ['PS C:\\work> Write-Output `\n>>   hello\nhello\nPS C:\\work\\logs> pwd', 'Write-Output `\n  hello', 'powershell'],
-  ])('keeps continuation lines with their commands', (text, command, language) => {
+    ['demo@host:~$ echo \\\n>   hello\nhello\ndemo@host:~$ pwd', 'echo \\\n>   hello', 'sh'],
+    ['PS C:\\work> Write-Output `\n>>   hello\nhello\nPS C:\\work\\logs> pwd', 'Write-Output `\n>>   hello', 'powershell'],
+  ])('round-trips marked continuation lines without changing their text', (text, command, language) => {
     const parsed = entries(text, createPromptDetector([], language === 'powershell' ? 'powershell' : 'shell'));
     expect(parsed[0]).toMatchObject({ command, output: ['hello'], prompt: { language } });
     expect(parsed[1]?.command).toBe('pwd');
+    const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
+    expect(blocks[0]).toMatchObject({ text: command, terminal: { multiline: true } });
+    expect(blocks[2]?.terminal?.multiline).toBeUndefined();
+  });
+
+  it.each([
+    ['shell', '$', ['> then', '>   echo ok', '> fi'], 'then\n  echo ok\nfi'],
+    ['shell', 'host%', ['if> then', 'if pipe>   echo ok', 'if> fi'], 'then\n  echo ok\nfi'],
+    ['shell', 'tester@host ~>', ['                 echo ok', '               end'], '  echo ok\nend'],
+    ['shell', '$', ['    echo ok', '  fi'], '  echo ok\nfi'],
+    ['powershell', 'PS C:\\work>', ['>>   Write-Output ok', '>> }'], '  Write-Output ok\n}'],
+  ] as const)('detects contiguous %s continuation lines after %s without a trailing escape', (mode, prompt, raw, clean) => {
+    const patterns = compilePromptPatterns(DEFAULT_TERMINAL_PROMPT_PATTERNS.map(({ source }) => source)).patterns;
+    const output = ['result', ...raw];
+    const parsed = entries([`${prompt} start`, ...raw, ...output, `${prompt} next`].join('\n'), createPromptDetector(patterns, mode));
+    const command = ['start', ...raw].join('\n');
+    expect(parsed.map((entry) => [entry.command, entry.output])).toEqual([[command, output], ['next', []]]);
+    const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
+    expect(blocks[0]).toMatchObject({ text: command, terminal: { multiline: true } });
+    expect(commandCopyText(blocks[0]!)).toBe(`start\n${clean}`);
+    expect(blocks[2]?.terminal?.multiline).toBeUndefined();
+  });
+
+  it('pastes a Zsh heredoc as one command followed by its output', () => {
+    const prompt = 'tester@9f70b90ad860 ~ $';
+    const command = "cat <<'EOL'\nheredoc> aaa\nheredoc> bbb\nheredoc> EOL";
+    const output = ['aaa', 'bbb'];
+    const patterns = compilePromptPatterns(DEFAULT_TERMINAL_PROMPT_PATTERNS.map(({ source }) => source)).patterns;
+    const parsed = entries([`${prompt} ${command}`, ...output, `${prompt} pwd`].join('\n'), createPromptDetector(patterns, 'shell'));
+    expect(parsed.map((entry) => [entry.command, entry.output])).toEqual([[command, output], ['pwd', []]]);
+    const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
+    expect(blocks[0]).toMatchObject({ text: command, terminal: { multiline: true } });
+    expect(commandCopyText(blocks[0]!)).toBe("cat <<'EOL'\naaa\nbbb\nEOL");
+  });
+
+  it('does not resume scanning continuations after blank output and still accepts an escaped unmarked line', () => {
+    const parsed = entries('$ pwd\n\n> output\n$ printf \\\nword\nresult\n$ next');
+    expect(parsed.map(({ command, output }) => [command, output])).toEqual([
+      ['pwd', ['', '> output']], ['printf \\\nword', ['result']], ['next', []],
+    ]);
   });
 
   it('carries trailing SGR from a continuation, but not earlier command styles or cursor controls', () => {
@@ -164,7 +205,7 @@ describe('terminal transcript parsing', () => {
       'result',
     ].join('\n')), true));
     expect(blocks.map(({ text }) => text)).toEqual([
-      'printf \\\nhello end',
+      'printf \\\n> hello end',
       String.raw`\x9B31mresult`,
     ]);
   });

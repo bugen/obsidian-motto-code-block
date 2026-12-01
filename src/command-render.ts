@@ -202,16 +202,19 @@ function isPrismHighlighter(prism: unknown): prism is { highlightElement(element
     'highlightElement' in prism && typeof prism.highlightElement === 'function';
 }
 
-async function highlightOutput(code: HTMLElement): Promise<void> {
+export async function highlightCode(code: HTMLElement, target: 'command' | 'output'): Promise<boolean> {
   try {
     const prism: unknown = await loadPrism();
     if (!isPrismHighlighter(prism)) {
       throw new Error('Prism highlighting is unavailable.');
     }
     prism.highlightElement(code);
+    return true;
   } catch (error) {
-    console.error('[Motto Code Block] Failed to highlight output.', error);
-    new Notice('Motto Code Block: Failed to highlight output.');
+    const message = `[Motto Code Block] Failed to highlight ${target}.`;
+    console.error(message, error);
+    new Notice(`Motto Code Block: Failed to highlight ${target}.`);
+    return false;
   }
 }
 
@@ -239,7 +242,7 @@ export function commandOutput(
   else {
     code.className = `language-${language || 'plaintext'}`;
     code.textContent = text;
-    void highlightOutput(code);
+    void highlightCode(code, 'output');
   }
   return output;
 }

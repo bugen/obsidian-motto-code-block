@@ -1,11 +1,12 @@
 import type { CodeBlock, CommandSessionPosition } from './codeblock';
-import { formatCommandPrompt, splitCommands, type CommandRange } from './commands';
-import { cloneCodeRange, commandOutputPreview, commandPrompt, commandTools, inlinePromptColorClasses, outputBackgroundMixProperties, setOutputToggle } from './command-render';
+import { commandBodyRanges, commandContinuationPrefixes, commandCopyText, formatCommandPrompt, splitCommands, type CommandRange } from './commands';
+import { cloneCodeRange, commandOutputPreview, commandPrompt, commandTools, highlightCode, inlinePromptColorClasses, outputBackgroundMixProperties, setOutputToggle } from './command-render';
 import type { FoldState, MottoSettings } from './settings';
 import { destroyHippoSpeech } from './hippo-speech';
 import { createEl } from './dom';
 import { outputPreviewLineCount, type OutputState } from './folding';
 import type { SessionMenu } from './session-menu';
+import { terminalContinuationMatcher } from './terminal-continuation';
 
 export function matchesReadingCode(block: CodeBlock, renderedText?: string): boolean {
   const text = renderedText?.replaceAll('\r\n', '\n');
@@ -25,7 +26,8 @@ export class ReadingCommandView {
 
   constructor(
     pre: HTMLElement, block: CodeBlock, wrappedCommands: Set<number>,
-    settings: Pick<MottoSettings, 'outputToggleStyles' | 'tapMyHippo' | 'commandSpacing' | 'colorInlinePrompts'>,
+    settings: Pick<MottoSettings, 'outputToggleStyles' | 'tapMyHippo' | 'commandSpacing' | 'colorInlinePrompts' |
+      'terminalContinuationPatterns'>,
     foldState: FoldState, preview: number | undefined,
     outputState: OutputState | undefined, toggle?: () => void,
     sessionMenu?: SessionMenu,
@@ -45,6 +47,17 @@ export class ReadingCommandView {
     view.hidden = foldState === 'folded' || pre.hidden;
     pre.before(view);
     const prompt = formatCommandPrompt(block.language, block.terminal);
+    const commands = splitCommands(block.text, block.language, block.terminal?.multiline);
+    const prefixes = commandContinuationPrefixes(block, terminalContinuationMatcher(settings.terminalContinuationPatterns));
+    const cutoff = preview === undefined ? block.text.length
+      : block.text.split('\n').slice(0, preview).join('\n').length;
+    let highlightedCommand: Promise<HTMLElement | undefined> | undefined;
+    const highlightCommand = async (text: string): Promise<HTMLElement | undefined> => {
+      const code = createEl(document, 'code');
+      code.className = `language-${block.language}`;
+      code.textContent = text;
+      if (await highlightCode(code, 'command') && code.textContent === text) return code;
+    };
     if (block.terminal?.session) view.dataset.commandSession = block.terminal.session;
     const render = () => {
       const code = pre.querySelector<HTMLElement>(':scope > code');
@@ -57,14 +70,12 @@ export class ReadingCommandView {
       }
       view.hidden = foldState === 'folded' || pre.hidden;
       pre.classList.add('motto-command-native');
-      const commands = splitCommands(block.text, block.language);
-      const cutoff = preview === undefined ? block.text.length
-        : block.text.split('\n').slice(0, preview).join('\n').length;
       destroyHippoSpeech(view);
       view.replaceChildren();
       const renderRow = (command: CommandRange | undefined, first: boolean, toggleOutput?: () => void) => {
         const row = view.createDiv();
         row.className = 'motto-command-row';
+        const text = command ? commandCopyText(block, command, prefixes) : toggleOutput ? '' : null;
         if (command || toggleOutput) {
           row.classList.toggle('motto-command-inline-prompt', Boolean(prompt.inlineContext));
           row.classList.toggle('motto-command-wrap', command !== undefined && wrappedCommands.has(command.from));
@@ -76,10 +87,22 @@ export class ReadingCommandView {
           if (command && code) {
             const commandCode = commandPre.createEl('code');
             commandCode.className = code.className;
-            commandCode.append(cloneCodeRange(code, command.from, Math.min(command.to, cutoff)));
+            const end = Math.min(command.to, cutoff);
+            for (const { from, to } of commandBodyRanges(command.from, end, prefixes)) {
+              commandCode.append(cloneCodeRange(code, from, to));
+            }
+            if (prefixes.length && text) {
+              // Highlight the whole multiline command before clipping the preview: its syntax may close below the cutoff.
+              const visibleLength = commandCopyText(block, { from: command.from, to: end }, prefixes).length;
+              highlightedCommand ??= highlightCommand(text);
+              void highlightedCommand.then((highlighted) => {
+                if (highlighted && visibleLength > 0 && !view.hidden && view.parentNode && view.contains(commandCode)) {
+                  commandCode.replaceChildren(cloneCodeRange(highlighted, 0, visibleLength));
+                }
+              });
+            }
           } else commandPre.setAttribute('aria-hidden', 'true');
         }
-        const text = command ? block.text.slice(command.from, command.to) : toggleOutput ? '' : null;
         const tools = commandTools(document, text, this.outputState?.open === true, this.styles,
           toggleOutput, this.tapMyHippo, this.partialOutput);
         row.append(tools);

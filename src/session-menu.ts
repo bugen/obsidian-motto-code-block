@@ -24,6 +24,7 @@ export interface SessionMenuActions {
   changeOutputs(action: SessionOutputAction): void;
   changePrompt(mode: SessionPromptMode): void;
   writePrompt?(mode: SessionPromptMode): void;
+  editBoundaries?(): void;
   copyCommands(): void;
 }
 
@@ -151,6 +152,9 @@ export class SessionMenu {
         .onClick(run(() => actions.changePrompt(mode))));
     }
     menu.addSeparator();
+    const edit = actions.editBoundaries?.bind(actions);
+    if (edit) menu.addItem((item) => item.setTitle('Edit session boundaries').setIcon('pencil')
+      .onClick(() => { menu.hide(); edit(); }));
     menu.addItem((item) => item.setTitle('Copy all commands').setIcon('copy').setDisabled(!actions.hasCommands)
       .onClick(run(() => actions.copyCommands())));
     const document = this.button.ownerDocument;

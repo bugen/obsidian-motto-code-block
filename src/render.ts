@@ -1,5 +1,7 @@
 import { Notice, setIcon } from 'obsidian';
 import type { CodeBlock } from './codeblock';
+import { commandContinuationPrefixes, commandCopyText } from './commands';
+import { terminalContinuationMatcher } from './terminal-continuation';
 import { languages, type LanguageDefinition } from './languages';
 import { COLOR_MODES, shouldShowHeader, type FoldState, type MottoSettings } from './settings';
 import { createEl } from './dom';
@@ -171,7 +173,10 @@ export function createHeader(
     setIcon(copy, 'copy');
     copy.addEventListener('click', (event) => {
       event.stopPropagation();
-      void copyCode(document, block.text);
+      const text = terminal?.multiline ? commandCopyText(block, undefined, commandContinuationPrefixes(
+        block, terminalContinuationMatcher(settings.terminalContinuationPatterns),
+      )) : block.text;
+      void copyCode(document, text);
     });
   }
   if (folding) {

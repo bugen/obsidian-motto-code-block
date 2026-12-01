@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { App, TFile, type Command, type Editor, type EditorPosition, type MarkdownFileInfo } from 'obsidian';
+import { App, MarkdownRenderer, TFile, type Command, type Editor, type EditorPosition, type MarkdownFileInfo } from 'obsidian';
 import { afterEach, expect, it, vi } from 'vitest';
 import MottoCodeBlockPlugin from '../src/main';
 import { parseSettings } from '../src/settings';
@@ -18,6 +18,7 @@ async function fixture(settings: Record<string, unknown> = {}) {
   const editor = Object.assign({} as Editor, {
     getCursor: () => pos,
     getSelection: () => '',
+    getValue: () => notebook.join('\n'),
     replaceSelection: vi.fn(),
     getLine: (line: number) => notebook[line]!,
     lastLine: () => notebook.length - 1,
@@ -57,6 +58,19 @@ async function fixture(settings: Record<string, unknown> = {}) {
   };
 }
 
+async function openSessionEditor() {
+  return vi.waitFor(() => {
+    const modal = Modal.active;
+    expect(modal?.titleEl.textContent).toBe('Edit terminal session');
+    const content = modal!.contentEl;
+    return {
+      content,
+      button: (label: string) => [...content.querySelectorAll('button')]
+        .find((button) => button.textContent === label || button.getAttribute('aria-label') === label)!,
+    };
+  });
+}
+
 async function openPicker() {
   const modal = await vi.waitFor(() => {
     expect(Modal.active).toBeDefined();
@@ -69,7 +83,7 @@ async function openPicker() {
   const selectLine = (line: number) => rows()[line - 1]!.click();
   return {
     contentEl, rows, selectLine, button,
-    paste: button('Paste from selected line'),
+    paste: button('Continue to session editor') ?? button('Paste from selected line'),
     toggle: contentEl.querySelector<HTMLInputElement>('input[aria-label="ANSI"]')!,
     mode: contentEl.querySelector<HTMLSelectElement>('select[aria-label="Shell type"]'),
     close: () => modal.close(),
@@ -198,6 +212,11 @@ it.each(['shell', 'powershell'] as const)('uses the %s choice in the interactive
   picker.mode!.value = mode;
   picker.selectLine(1);
   picker.paste.click();
+  const session = await openSessionEditor();
+  expect(session.button('Preview').getAttribute('aria-selected')).toBe('true');
+  expect(session.content.querySelector<HTMLElement>('.motto-session-transcript')?.hidden).toBe(true);
+  expect(editor.replaceSelection).not.toHaveBeenCalled();
+  session.button('Apply').click();
   const language = mode === 'shell' ? 'sh' : 'powershell';
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
@@ -206,6 +225,83 @@ it.each(['shell', 'powershell'] as const)('uses the %s choice in the interactive
   });
 });
 
+it('previews an invalid draft and applies the corrected ranges only after Apply', async () => {
+  const { editor, chooseStart } = await fixture();
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('$ pwd\n/work\ncustom!$ ls\n\x1b[32mresult\x1b[0m');
+  const render = vi.spyOn(MarkdownRenderer, 'render').mockImplementation((_app, markdown, container) => {
+    for (const match of markdown.matchAll(/^```(\w+).*\n([\s\S]*?)\n```$/gm)) {
+      const code = container.createEl('pre').createEl('code');
+      code.className = `language-${match[1]}`;
+      code.textContent = `${match[2]}\n`;
+    }
+    return Promise.resolve();
+  });
+  chooseStart();
+  const picker = await openPicker();
+  picker.selectLine(1);
+  picker.paste.click();
+  const session = await openSessionEditor();
+  await vi.waitFor(() => expect(session.content.querySelectorAll('.motto-command-view')).toHaveLength(2));
+  session.button('Edit').click();
+  session.button('Command on line 1: switch to output').click();
+  expect(session.button('Apply').disabled).toBe(true);
+  expect(session.content.querySelector('[role="status"]')?.textContent).toContain('must begin with a command');
+  session.button('Preview').click();
+  await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
+  expect(render.mock.lastCall?.[1]).toContain('$ pwd');
+  expect(editor.replaceSelection).not.toHaveBeenCalled();
+  session.button('Edit').click();
+  session.button('Output on line 1: switch to command').click();
+  session.button('Preview').click();
+  await vi.waitFor(() => expect(session.content.querySelectorAll('.motto-command-view')).toHaveLength(2));
+  session.content.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+  expect(session.content.querySelector('.motto-command-output code')?.textContent).toBe('/work');
+  expect(session.button('Apply').disabled).toBe(false);
+  session.button('Apply').click();
+  await vi.waitFor(() => expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
+    '\n```sh cmd\npwd\n```\n```ansi\n/work\n```\n```sh cmd prompt-text:"custom!$" prompt-display:hide\nls\n```\n' +
+    '```ansi\n\\x1B[32mresult\\x1B[0m\n```\n\n',
+  ));
+});
+
+it.each([false, true])('uses the enabled continuation pattern in both paste modes (interactive=%s)', async (interactive) => {
+  const { editor, chooseStart, trigger } = await fixture({
+    terminalContinuationPatterns: [
+      { id: 'custom-1', source: '^more> ', enabled: true },
+      { id: 'custom-2', source: '^skip> ', enabled: false },
+    ],
+  });
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('$ start\nmore> first\nskip> result\nmore> still output\n$ next');
+  if (interactive) {
+    chooseStart();
+    const picker = await openPicker();
+    picker.toggle.click();
+    picker.selectLine(1);
+    picker.paste.click();
+    const session = await openSessionEditor();
+    session.button('Apply').click();
+  } else trigger(false);
+  await vi.waitFor(() => expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
+    '\n```sh cmd multiline prompt-text:"$" prompt-display:hide\nstart\nmore> first\n```\n' +
+    '```plaintext\nskip> result\nmore> still output\n```\n```sh cmd\nnext\n```\n\n',
+  ));
+});
+
+it.each(['Cancel', 'move cursor'])('does not paste after %s in the session editor', async (action) => {
+  const { editor, chooseStart, move } = await fixture();
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('$ pwd');
+  chooseStart();
+  const picker = await openPicker();
+  picker.selectLine(1);
+  picker.paste.click();
+  const session = await openSessionEditor();
+  if (action === 'move cursor') move();
+  session.button(action === 'Cancel' ? 'Cancel' : 'Apply').click();
+  await Promise.resolve();
+  expect(editor.replaceSelection).not.toHaveBeenCalled();
+  expect(Notice.messages).toEqual(action === 'move cursor'
+    ? ['Motto Code Block: The paste location changed. Run the command again.'] : []);
+});
 it('keeps PowerShell mode when the dedicated command needs a start line', async () => {
   const { editor, trigger } = await fixture();
   vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('Transcript started\nwork> pwd');

@@ -64,7 +64,7 @@ export class MottoSettingsTab extends PluginSettingTab {
         items: [
           this.customSettings('Command blocks', [
             'Command languages', 'Color inline prompts', 'Command spacing',
-            'Terminal prompt patterns', 'Ignored terminal command suffixes',
+            'Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes',
           ], (parent) => this.addCommands(parent)),
           this.customSettings('Output', [
             'Output languages', 'Output background', 'Output background amount', 'Output background lightness', 'Custom output background color',
@@ -193,7 +193,10 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addChoice(commands, 'commandSpacing', 'Command spacing',
       'Vertical spacing between commands in the same block. Small keeps the original spacing; Middle is the default. Continued lines are unchanged.',
       COMMAND_SPACING_MODES, { small: 'Small', middle: 'Middle', large: 'Large' }, noCommands);
-    this.addTerminalPromptPatterns(commands);
+    this.addTerminalPatterns(commands, 'terminalPromptPatterns', 'prompt',
+      'Used when pasting terminal output. Enter a JavaScript regular expression without / delimiters. Match from the start through the final $, #, % or >, excluding the following space. Custom patterns are tried before presets. Automatic detection still runs if no enabled pattern matches.');
+    this.addTerminalPatterns(commands, 'terminalContinuationPatterns', 'continuation',
+      'Used for terminal paste and for displaying and copying multiline commands. Enter a JavaScript regular expression without / delimiters. Match only the prefix to remove, including its separator. Custom patterns apply to all shells and are tried before presets. Prompt-width indentation is recognized separately.');
     this.addIgnoredTerminalCommandSuffixes(commands);
   }
 
@@ -212,16 +215,18 @@ export class MottoSettingsTab extends PluginSettingTab {
       ));
   }
 
-  private addTerminalPromptPatterns(parent: HTMLElement): void {
-    const heading = this.createSetting(parent, 'Terminal prompt patterns').setDesc(
-      'Used when pasting terminal output. Enter a JavaScript regular expression without / delimiters. Match from the start through the final $, #, % or >, excluding the following space. Custom patterns are tried before presets. Automatic detection still runs if no enabled pattern matches.');
+  private addTerminalPatterns(
+    parent: HTMLElement, key: 'terminalPromptPatterns' | 'terminalContinuationPatterns', kind: 'prompt' | 'continuation',
+    description: string,
+  ): void {
+    const heading = this.createSetting(parent, `Terminal ${kind} patterns`).setDesc(description);
     const list = parent.createDiv();
     const renderPattern = (pattern: TerminalPromptPattern) => {
-      const label = pattern.name ?? `Custom pattern ${pattern.id.replace(/^custom-/, '')}`;
+      const label = pattern.name ?? `Custom ${kind === 'prompt' ? '' : 'continuation '}pattern ${pattern.id.replace(/^custom-/, '')}`;
       const row = new Setting(list).setName(label);
       row.settingEl.classList.add('motto-prompt-pattern');
       const update = (patch: Partial<Pick<TerminalPromptPattern, 'source' | 'enabled'>>) => this.save((settings) => ({
-        ...settings, terminalPromptPatterns: settings.terminalPromptPatterns.map((entry) =>
+        ...settings, [key]: settings[key].map((entry) =>
           entry.id === pattern.id ? { ...entry, ...patch } : entry),
       }));
       row.addText((text) => {
@@ -234,7 +239,7 @@ export class MottoSettingsTab extends PluginSettingTab {
           const { invalid } = compilePromptPatterns([source]);
           if (invalid.length) {
             text.inputEl.setAttribute('aria-invalid', 'true');
-            new Notice('Motto Code Block: Invalid terminal prompt pattern. The saved pattern was not changed.');
+            new Notice(`Motto Code Block: Invalid terminal ${kind} pattern. The saved pattern was not changed.`);
             return;
           }
           text.inputEl.removeAttribute('aria-invalid');
@@ -250,7 +255,7 @@ export class MottoSettingsTab extends PluginSettingTab {
         if (firstPreset) list.insertBefore(row.settingEl, firstPreset);
         row.addExtraButton((button) => {
           button.setIcon('trash-2').setTooltip(`Remove ${label}`).onClick(() => this.save((settings) => ({
-            ...settings, terminalPromptPatterns: settings.terminalPromptPatterns.filter(({ id }) => id !== pattern.id),
+            ...settings, [key]: settings[key].filter(({ id }) => id !== pattern.id),
           }), () => {
             if (row.settingEl.contains(row.settingEl.ownerDocument.activeElement)) {
               heading.controlEl.querySelector('button')?.focus();
@@ -263,19 +268,19 @@ export class MottoSettingsTab extends PluginSettingTab {
       }
       return row.settingEl.querySelector<HTMLInputElement>('input[type="text"]');
     };
-    for (const pattern of this.motto.settings.terminalPromptPatterns) renderPattern(pattern);
+    for (const pattern of this.motto.settings[key]) renderPattern(pattern);
     heading.addButton((button) => {
       button.setButtonText('Add pattern').onClick(() => {
         let added: TerminalPromptPattern;
         return this.save((settings) => {
-          const ids = new Set(settings.terminalPromptPatterns.map(({ id }) => id));
+          const ids = new Set(settings[key].map(({ id }) => id));
           let number = 1;
           while (ids.has(`custom-${number}`)) number++;
           added = { id: `custom-${number}`, source: '', enabled: true };
-          const patterns = [...settings.terminalPromptPatterns];
+          const patterns = [...settings[key]];
           const preset = patterns.findIndex(({ name }) => name);
           patterns.splice(preset === -1 ? patterns.length : preset, 0, added);
-          return { ...settings, terminalPromptPatterns: patterns };
+          return { ...settings, [key]: patterns };
         }, () => {
           if (this.containerEl.contains(list)) renderPattern(added)?.focus();
         });

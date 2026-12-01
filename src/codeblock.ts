@@ -13,6 +13,7 @@ export interface TerminalContext {
 export type CommandSessionPosition = 'first' | 'middle' | 'last';
 
 export interface TerminalBlock extends TerminalContext {
+  multiline?: true;
   output?: CodeBlock;
   session?: CommandSessionPosition;
   sessionFrom?: number;
@@ -157,10 +158,22 @@ export function updatePromptDisplayInfo(info: string, mode: 'hide' | 'inline' | 
   return edited;
 }
 
+export function withoutTerminalCommandOptions(info: string, prompt: boolean, multiline: boolean): string {
+  const { optionsFrom } = infoLanguage(info);
+  const options = [...infoOptions(info, optionsFrom)].filter(({ key }) =>
+    (multiline && key === 'multiline') ||
+    (prompt && ['prompt', 'prompt-text', 'user', 'host', 'cwd', 'directory', 'dir', 'wd', 'pwd'].includes(key)));
+  for (const { space, to } of options.reverse()) {
+    info = info.slice(0, space) + info.slice(to);
+  }
+  return info.trimEnd();
+}
+
 export function parseInfo(info: string): {
   language: string; title: string; hasParameters: boolean;
   exclude?: boolean;
   explicitCommand?: true;
+  multiline?: true;
   hippoBig?: true;
   hippoFarm?: HippoFarmOptions;
   context?: TerminalContext;
@@ -175,6 +188,7 @@ export function parseInfo(info: string): {
   let fold: boolean | undefined;
   let previewLines: number | undefined;
   let command = false;
+  let multiline = false;
   let exclude = false;
   let hippoBig = false;
   let farm = false;
@@ -197,6 +211,7 @@ export function parseInfo(info: string): {
         fold = foldOptions.get(key);
         previewLines = undefined;
       } else if (key === 'cmd' || key === 'command') command = true;
+      else if (key === 'multiline') multiline = true;
       else if (key === 'exclude') exclude = true;
       else if (key === 'big' && language === 'hippo') hippoBig = true;
       else if (key === 'farm' && language === 'hippo') farm = true;
@@ -215,7 +230,7 @@ export function parseInfo(info: string): {
         fold = false;
         previewLines = count;
       } else diagnostics.push(`Invalid "${key}" line count. Use a positive whole number.`);
-    } else if (key === 'fold' || key === 'cmd' || key === 'command' || key === 'exclude') {
+    } else if (key === 'fold' || key === 'cmd' || key === 'command' || key === 'exclude' || key === 'multiline') {
       diagnostics.push(`The "${key}" option does not take a value.`);
     }
   }
@@ -258,6 +273,7 @@ export function parseInfo(info: string): {
     hasParameters: hasParameters || (hasPromptParameters && context.promptDisplay === undefined),
     ...(exclude ? { exclude: true } : {}),
     ...(command ? { explicitCommand: true } : {}),
+    ...(multiline ? { multiline: true } : {}),
     ...(farm ? { hippoFarm: {
       count: boundedInteger(farmValues.get('hippo_num'), 1, 30, 10),
       size: boundedInteger(farmValues.get('hippo_size')?.replace(/px$/, ''), 16, 96, 46),
@@ -351,7 +367,8 @@ export function parseCodeBlocks(
         ...(!closed ? { unclosed: true } : {}),
         ...(hippoBig ? { hippoBig: true } : {}),
         ...(hippoFarm ? { hippoFarm } : {}),
-        ...(terminal && info.context ? { terminal: { ...info.context } } : {}),
+        ...(terminal && (info.context || info.multiline)
+          ? { terminal: { ...info.context, ...(info.multiline ? { multiline: true } : {}) } } : {}),
         ...(info.headerStyle !== undefined ? { headerStyle: info.headerStyle } : {}),
         ...(info.fold !== undefined ? { fold: info.fold } : {}),
         ...(info.previewLines !== undefined ? { previewLines: info.previewLines } : {}),

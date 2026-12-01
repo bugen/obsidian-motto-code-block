@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
+import * as obsidian from 'obsidian';
 import { App, type Editor, type MarkdownPostProcessor, type MarkdownPostProcessorContext, type MarkdownRenderChild } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ansiIcon from '../src/ansi.svg';
@@ -51,6 +52,7 @@ function block(content: string, language = 'js') {
 }
 
 afterEach(() => {
+  Menu.active?.hide();
   for (const renderer of renderers.splice(0)) renderer.destroy();
   document.body.replaceChildren();
   document.body.classList.remove('theme-dark');
@@ -465,7 +467,7 @@ describe('reading mode headers', () => {
     expect(last.section.querySelector('.motto-header')?.getAttribute('data-fold-state')).toBe('expanded');
   });
 
-  it('temporarily switches prompts and copies complete commands from the source even before they render', async () => {
+  it('switches prompts and copies commands without offering boundary edits in Reading view', async () => {
     const source = [
       '```bash cmd prompt:"demo@server:~" prompt-display:inline\nprintf \\\n  hello\n```',
       '```ansi\nhello\n```',
@@ -482,7 +484,9 @@ describe('reading mode headers', () => {
       Menu.active!.choose(title);
     };
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    action('Copy all commands');
+    first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+    expect(Menu.active!.items.map(({ title }) => title)).not.toContain('Edit session boundaries');
+    Menu.active!.choose('Copy all commands');
     expect(write).toHaveBeenCalledExactlyOnceWith('printf \\\n  hello\nGet-Location');
     action('Prompt: Hide');
     expect(first.section.querySelector('.motto-command-prompt')?.textContent).toBe('$');
@@ -773,6 +777,66 @@ describe('reading mode headers', () => {
     expect(shell.section.querySelector('.motto-output-toggle')).toBeNull();
     expect(native.section.querySelector('[class*="motto-"]')).toBeNull();
     expect(native.code.textContent).toBe(`${text}\n`);
+  });
+
+  it('shows and copies a multiline command without continuation prompts', async () => {
+    const raw = 'if true\n>   echo ok\n> fi';
+    const { renderer, context } = fixture(`\`\`\`sh cmd multiline\n${raw}\n\`\`\``);
+    const shell = block(raw, 'sh');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await renderer.process(shell.section, context);
+    const rows = shell.section.querySelectorAll('.motto-command-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.querySelector('code')?.textContent).toBe('if true\n  echo ok\nfi');
+    rows[0]!.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith('if true\n  echo ok\nfi');
+    expect(shell.code.textContent).toBe(`${raw}\n`);
+  });
+
+  it('uses the active continuation patterns for Reading view and session copy', async () => {
+    const raw = 'first\nmore>   second';
+    const { renderer, context, updateSettings } = fixture(`\`\`\`sh cmd multiline\n${raw}\n\`\`\`\n\`\`\`sh cmd\nnext\n\`\`\``);
+    const shell = block(raw, 'sh');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await renderer.process(shell.section, context);
+    const text = () => shell.section.querySelector('.motto-command-row code')?.textContent;
+    expect(text()).toBe(raw);
+    updateSettings({ ...DEFAULT_SETTINGS, terminalContinuationPatterns: [{ id: 'custom-1', source: '^more> ', enabled: true }] });
+    expect(text()).toBe('first\n  second');
+    shell.section.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+    Menu.active!.choose('Copy all commands');
+    expect(write).toHaveBeenLastCalledWith('first\n  second\nnext');
+    expect(shell.code.textContent).toBe(`${raw}\n`);
+  });
+
+  it.each([
+    ['>', '', "'EOL'\naaa\nbbb\nEOL"],
+    ['>', ' expand:2', "'EOL'\naaa"],
+    ['heredoc>', '', "'EOL'\naaa\nbbb\nEOL"],
+  ])('highlights a heredoc with the %s prefix removed before clipping the visible command (%j)', async (prefix, options, visibleString) => {
+    const raw = `cat <<'EOL'\n${prefix} aaa\n${prefix} bbb\n${prefix} EOL`;
+    const clean = "cat <<'EOL'\naaa\nbbb\nEOL";
+    const { renderer, context } = fixture(`\`\`\`sh cmd multiline${options}\n${raw}\n\`\`\``);
+    const shell = block(raw, 'sh');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const highlightElement = vi.fn((code: HTMLElement) => {
+      if (code.textContent !== clean || !code.classList.contains('language-sh')) return;
+      const token = code.ownerDocument.createElement('span');
+      token.className = 'token string';
+      token.textContent = clean.slice('cat <<'.length);
+      code.replaceChildren('cat <<', token);
+    });
+    vi.spyOn(obsidian, 'loadPrism').mockResolvedValue({ highlightElement });
+    await renderer.process(shell.section, context);
+    const row = shell.section.querySelector('.motto-command-row')!;
+    await vi.waitFor(() => {
+      expect(row.querySelector('code .token.string')?.textContent).toBe(visibleString);
+    });
+    expect(row.querySelector('code')?.textContent).toBe(`cat <<${visibleString}`);
+    row.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith(clean);
+    expect(shell.code.firstChild).toBe(shell.token);
+    expect(shell.code.textContent).toBe(`${raw}\n`);
   });
 
   it('refreshes output highlighting when only the fence language changes', async () => {

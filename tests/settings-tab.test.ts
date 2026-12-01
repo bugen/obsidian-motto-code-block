@@ -586,6 +586,24 @@ describe('settings tab', () => {
     });
   });
 
+  it('saves custom continuation rules independently of primary prompt rules', async () => {
+    const { plugin, row } = fixture();
+    row('Terminal continuation patterns').querySelector('button')!.click();
+    const label = 'Custom continuation pattern 1';
+    await vi.waitFor(() => expect(row(label)).toBeDefined());
+    const input = row(label).querySelector<HTMLInputElement>('input[type="text"]')!;
+    input.value = '^more> ';
+    input.dispatchEvent(new Event('change'));
+    row('Shell: >').querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    await vi.waitFor(() => {
+      expect(plugin.settings.terminalContinuationPatterns[0]).toMatchObject({ source: '^more> ', enabled: true });
+      expect(plugin.settings.terminalContinuationPatterns.find(({ id }) => id === 'shell-marker')?.enabled).toBe(false);
+      expect(plugin.settings.terminalPromptPatterns).toEqual(DEFAULT_SETTINGS.terminalPromptPatterns);
+    });
+    row(label).querySelector<HTMLButtonElement>(`button[aria-label="Remove ${label}"]`)!.click();
+    await vi.waitFor(() => expect(plugin.settings.terminalContinuationPatterns.some(({ id }) => id === 'custom-1')).toBe(false));
+  });
+
   it('persists command spacing and resets to Middle without changing other settings', async () => {
     const { plugin, tab, saved, row, change, reset } = fixture();
     plugin.settings = parseSettings({ showHeaderCopyButton: true });

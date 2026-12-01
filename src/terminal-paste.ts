@@ -1,8 +1,10 @@
 import { Notice, type Editor, type EditorPosition } from 'obsidian';
 import { ansiText } from './ansi-text';
 import { padMarkdownBlock } from './markdown-insert';
+import { terminalContinuationMatcher } from './terminal-continuation';
 import type { MottoSettings } from './settings';
 import { compilePromptPatterns, createPromptDetector, type TranscriptShellMode } from './terminal-prompt';
+import { sessionForPaste, type EditTerminalSession } from './terminal-session';
 import { formatTerminalTranscript, parseTerminalTranscript, splitTerminalTranscript } from './terminal-transcript';
 
 export interface TerminalPasteOptions {
@@ -26,12 +28,15 @@ function samePosition(a: EditorPosition, b: EditorPosition): boolean {
 
 export async function pasteTerminalTranscript(
   editor: Editor, readClipboard: () => Promise<string>, isCurrent: () => boolean,
-  settings: Pick<MottoSettings, 'terminalPromptPatterns' | 'terminalIgnoredCommandSuffixes'>,
+  settings: Pick<MottoSettings, 'terminalPromptPatterns' | 'terminalContinuationPatterns' | 'terminalIgnoredCommandSuffixes'>,
   { keepAnsi, mode }: TerminalPasteOptions, chooseStart: ChooseTerminalPasteStart,
+  editSession: EditTerminalSession, path: string,
 ): Promise<void> {
+  const interactive = mode === undefined;
   const from = editor.getCursor('from');
   const to = editor.getCursor('to');
   const selected = editor.getSelection();
+  const source = interactive ? editor.getValue() : undefined;
   const { patterns, invalid } = compilePromptPatterns(
     settings.terminalPromptPatterns.map(({ source, enabled }) => enabled ? source : ''),
   );
@@ -49,7 +54,8 @@ export async function pasteTerminalTranscript(
   }
   const ensurePasteLocation = () => {
     if (isCurrent() && samePosition(editor.getCursor('from'), from) &&
-        samePosition(editor.getCursor('to'), to) && editor.getSelection() === selected) return true;
+        samePosition(editor.getCursor('to'), to) && editor.getSelection() === selected &&
+        (source === undefined || editor.getValue() === source)) return true;
     new Notice('Motto Code Block: The paste location changed. Run the command again.');
     return false;
   };
@@ -64,7 +70,8 @@ export async function pasteTerminalTranscript(
     mode ??= choice.mode;
   }
   const parsed = parseTerminalTranscript(
-    startLine === 0 ? lines : lines.slice(startLine), createPromptDetector(patterns, mode), ignoredSuffixes,
+    startLine === 0 ? lines : lines.slice(startLine), createPromptDetector(patterns, mode), ignoredSuffixes, interactive,
+    terminalContinuationMatcher(settings.terminalContinuationPatterns),
   );
   if ('error' in parsed) {
     const messages = {
@@ -76,5 +83,8 @@ export async function pasteTerminalTranscript(
     new Notice(`Motto Code Block: ${messages[parsed.error]}`);
     return;
   }
-  editor.replaceSelection(padMarkdownBlock(editor, formatTerminalTranscript(parsed.entries, keepAnsi), from, to));
+  const markdown = interactive ? await editSession(sessionForPaste(parsed.entries, keepAnsi), path, 'paste')
+    : formatTerminalTranscript(parsed.entries, keepAnsi);
+  if (markdown === undefined || (interactive && !ensurePasteLocation())) return;
+  editor.replaceSelection(padMarkdownBlock(editor, markdown, from, to));
 }

@@ -7,13 +7,15 @@ import { applyHeaderStyles, copyCode, createExpandFooter, createHeader, setHeade
 import { shouldShowHeader, type FoldState, type MottoSettings } from './settings';
 import { createLineNumber, lineNumberWidth, shouldShowLineNumbers } from './line-numbers';
 import { hasFoldableHeader, initialOutputState, nextFoldState, nextOutputState, noteFoldOverride, noteOutputOverride, outputPreviewLineCount, previewLineCount, resolveFoldState, type NoteFoldAction, type OutputState } from './folding';
-import { formatCommandPrompt, splitCommands, type CommandPrompt, type CommandRange } from './commands';
+import { commandContinuationPrefixes, commandCopyText, formatCommandPrompt, sessionCommandCopies, splitCommands, type CommandPrompt, type CommandRange } from './commands';
 import { ansiPreview, commandOutputPreview, commandPrompt, commandTools, inlinePromptColorClasses, outputBackgroundMixProperties, outputToggleClasses, setOutputToggle, terminalDeleteButton, terminalEditButton } from './command-render';
 import { destroyHippoSpeech } from './hippo-speech';
 import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
 import { createEl } from './dom';
 import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionMenuActions, type SessionOutputAction, type SessionPromptMode } from './session-menu';
+import { noteSessionReplacement, sessionForNote, type EditTerminalSession } from './terminal-session';
+import { terminalContinuationMatcher } from './terminal-continuation';
 
 interface HeaderState {
   livePreview: boolean;
@@ -130,6 +132,8 @@ class HeaderWidget extends WidgetType {
       this.block.terminal?.cwd === other.block.terminal?.cwd &&
       this.block.terminal?.promptText === other.block.terminal?.promptText &&
       this.block.terminal?.promptDisplay === other.block.terminal?.promptDisplay &&
+      this.block.terminal?.multiline === other.block.terminal?.multiline &&
+      (!this.block.terminal?.multiline || this.settings.terminalContinuationPatterns === other.settings.terminalContinuationPatterns) &&
       Boolean(this.block.terminal) === Boolean(other.block.terminal) && this.remove === other.remove &&
       this.menu === other.menu && (!this.menu || this.block.from === other.block.from) && this.forceHeader === other.forceHeader &&
       hasFoldableHeader(this.block, this.settings) === hasFoldableHeader(other.block, other.settings) &&
@@ -613,14 +617,18 @@ function sessionMembers(blocks: CodeBlock[], from: number): CodeBlock[] {
   return blocks.filter((block) => block.terminal?.sessionFrom === from);
 }
 
-function insideOutput(block: CodeBlock, state: EditorState, from = block.from): boolean {
+function selectionInsideBlock(block: CodeBlock, state: EditorState, from = block.from): boolean {
   return state.selection.ranges.some(({ anchor, head }) =>
     (anchor >= from && anchor <= block.to) || (head >= from && head <= block.to));
 }
 
+function editingCommandSource(block: CodeBlock, state: EditorState): boolean {
+  return block.lineCount > 1 && !state.readOnly && selectionInsideBlock(block, state, block.from + 1);
+}
+
 function hidesEditingOutput(block: CodeBlock, state: EditorState, action: SessionOutputAction): boolean {
   const output = block.terminal?.output;
-  if (!output || !insideOutput(output, state)) return false;
+  if (!output || !selectionInsideBlock(output, state)) return false;
   if (action === 'close-outputs') return true;
   if (action !== 'reset-outputs') return false;
   const defaults = initialOutputState(output);
@@ -635,7 +643,7 @@ function editingAnsiBlocks(
     if (block.language !== 'ansi' || (settings.commandBlocks && (block.terminal || block.commandFrom !== undefined))) continue;
     // Keep the opening boundary editable once source editing has begun; headers use it to return to preview.
     const from = previous.has(block.from) ? block.from : block.from + 1;
-    if (insideOutput(block, state, from)) editing.add(block.from);
+    if (selectionInsideBlock(block, state, from)) editing.add(block.from);
   }
   return editing;
 }
@@ -648,7 +656,7 @@ function outputStates(
   if (!settings.commandBlocks) return outputs;
   for (const block of blocks) {
     const output = block.terminal?.output;
-    if (output) outputs.set(block.from, !pendingResets.has(block.from) && insideOutput(output, state)
+    if (output) outputs.set(block.from, !pendingResets.has(block.from) && selectionInsideBlock(output, state)
       ? { open: true, fullyExpanded: true } : previous.get(block.from) ?? initialOutputState(output));
   }
   return outputs;
@@ -671,6 +679,7 @@ function foldedBlocks(
   const folds = new Map<number, FoldState>();
   for (const block of blocks) {
     if (settings.commandBlocks && block.commandFrom !== undefined) continue;
+    if (settings.commandBlocks && block.terminal && editingCommandSource(block, state)) continue;
     const foldState = resolveFoldState(block, settings, overrides.get(block.from));
     if (foldState === 'expanded') continue;
     if (hiddenBodyContainsSelection(block, settings, state, foldState)) {
@@ -690,7 +699,7 @@ function decorate(
   let hasCommandWrapOverrides = false;
   for (const block of blocks) {
     if (isHippoBlock(block)) {
-      if (state.readOnly || !insideOutput(block, state)) {
+      if (state.readOnly || !selectionInsideBlock(block, state)) {
         decorations.push(Decoration.replace({
           block: true, widget: new HippoWidget(settings.tapMyHippo, block.hippoFarm, state.readOnly ? undefined : remove),
         }).range(block.from, block.to));
@@ -739,19 +748,34 @@ function decorate(
     }
     if (terminal) {
       decorations.push(Decoration.line({ class: 'motto-command-start' }).range(block.from));
-      const commands = splitCommands(block.text, block.language);
-      const prompt = formatCommandPrompt(block.language, display.terminal);
       const output = terminal.output;
       const outputState = outputs.get(block.from);
-      const editingOutput = output !== undefined && insideOutput(output, state);
+      const editingOutput = output !== undefined && selectionInsideBlock(output, state);
       const open = editingOutput || outputState?.open === true;
       const outputPreview = output && outputState && !editingOutput ? outputPreviewLineCount(output, outputState) : undefined;
+      if (output) {
+        if (!open || preview !== undefined) {
+          decorations.push(Decoration.replace({ block: true }).range(output.from, output.to));
+        } else if (editingOutput) {
+          for (let line = output.startLine; line <= output.endLine; line++) {
+            decorations.push(Decoration.line({ class: 'motto-command-output-source' }).range(state.doc.line(line + 1).from));
+          }
+        } else decorations.push(Decoration.replace({
+          block: true, widget: new OutputWidget(block.from, output, outputPreview, state.readOnly || output.unclosed ? undefined : remove),
+        }).range(output.from, output.to));
+      }
+      if (editingCommandSource(block, state)) continue;
+      const commands = splitCommands(block.text, block.language, terminal.multiline);
+      const prefixes = commandContinuationPrefixes(block, terminalContinuationMatcher(settings.terminalContinuationPatterns));
+      const prefixesByLine = new Map(prefixes.map((prefix) => [prefix.line, prefix]));
+      const bodyLines = prefixes.length ? block.text.split('\n') : [];
+      const prompt = formatCommandPrompt(block.language, display.terminal);
       const partialOutput = open && outputPreview !== undefined;
       const count = preview ?? block.lineCount;
       const emptyCommand = output !== undefined && commands.length === 0;
       const emptyBodyLine = emptyCommand && block.lineCount > 0;
       const emptyPreview = emptyCommand && block.lineCount === 0 &&
-        !insideOutput(block, state, block.from + 1);
+        !selectionInsideBlock(block, state, block.from + 1);
       // Reuse the normal command-row decorations when a real body line is available.
       if (emptyBodyLine) commands.push({ from: 0, to: 0, startLine: 0, endLine: 0 });
       const first = commands[0];
@@ -814,6 +838,14 @@ function decorate(
         if (wrap === false && from < to) {
           commandScrolls.push(Decoration.mark({ class: 'motto-command-scroll' }).range(from, to));
         }
+        const prefix = prefixesByLine.get(line);
+        if (prefix && !state.selection.ranges.some((selection) => selection.from <= to && selection.to >= from)) {
+          const body = bodyLines[line]!;
+          const start = to - body.length;
+          if (start >= from && state.doc.sliceString(start, to) === body) {
+            decorations.push(Decoration.replace({}).range(start, start + prefix.to - prefix.from));
+          }
+        }
       }
       for (const [index, command] of commands.entries()) {
         if (command.startLine >= count) continue;
@@ -825,23 +857,12 @@ function decorate(
         }
         const line = state.doc.line(block.startLine + command.startLine + 2);
         decorations.push(Decoration.widget({
-          widget: new CommandWidget(block.from, block.text.slice(command.from, command.to), prompt,
+          widget: new CommandWidget(block.from, commandCopyText(block, command, prefixes), prompt,
             output !== undefined && index === commands.length - 1 && command.endLine < count, open, partialOutput,
             settings.outputToggleStyles, settings.tapMyHippo,
             emptyBodyLine && !state.readOnly ? { editAt: line.to } : undefined, index === 0 ? menu : undefined),
           side: -1,
         }).range(line.from));
-      }
-      if (output) {
-        if (!open || preview !== undefined) {
-          decorations.push(Decoration.replace({ block: true }).range(output.from, output.to));
-        } else if (editingOutput) {
-          for (let line = output.startLine; line <= output.endLine; line++) {
-            decorations.push(Decoration.line({ class: 'motto-command-output-source' }).range(state.doc.line(line + 1).from));
-          }
-        } else decorations.push(Decoration.replace({
-          block: true, widget: new OutputWidget(block.from, output, outputPreview, state.readOnly || output.unclosed ? undefined : remove),
-        }).range(output.from, output.to));
       }
       continue;
     }
@@ -862,7 +883,7 @@ function decorate(
   };
 }
 
-export function createEditorHeaders(getSettings: () => MottoSettings): {
+export function createEditorHeaders(getSettings: () => MottoSettings, editSession?: EditTerminalSession): {
   extension: Extension; refresh: () => void;
   setNoteFolds: (editor: Editor, action: NoteFoldAction, checking: boolean) => boolean;
 } {
@@ -902,7 +923,8 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
         !transaction.effects.some((effect) =>
         effect.is(toggleFold) || effect.is(changeOutput) || effect.is(changeCommandWrap)) &&
           !(transaction.selection && (previous.folds.size > 0 || previous.outputs.size > 0 ||
-            previous.blocks.some((block) => block.language === 'ansi' || isHippoBlock(block))))) return previous;
+            previous.blocks.some((block) => block.language === 'ansi' || (block.terminal && block.lineCount > 1) ||
+              isHippoBlock(block))))) return previous;
       const blocks = reparse ? readBlocks(livePreview, transaction.state.doc.toString()) : previous.blocks;
       const settings = getSettings();
       const byFrom = new Map(blocks.map((block) => [block.from, block]));
@@ -986,7 +1008,7 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
           nextOutput.fold !== output.fold || nextOutput.previewLines !== output.previewLines;
         if (!reset) mappedOutputs.set(candidate.from, open);
         // Keep the source visible while editing without saving the forced-open state over the reset.
-        if ((reset || previous.pendingOutputResets.has(block.from)) && insideOutput(nextOutput, transaction.state)) {
+        if ((reset || previous.pendingOutputResets.has(block.from)) && selectionInsideBlock(nextOutput, transaction.state)) {
           pendingOutputResets.add(candidate.from);
         }
       }
@@ -1050,11 +1072,12 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
   });
   function getSessionActions(view: EditorView, from: number): SessionMenuActions | undefined {
     const snapshot = view.state.doc;
+    const file = view.state.field(editorInfoField, false)?.file;
+    const path = file?.path ?? '';
     const { blocks } = view.state.field(field);
     const members = sessionMembers(blocks, from);
     if (members.length === 0) return;
-    const commands = members.flatMap((block) =>
-      splitCommands(block.text, block.language).map((range) => block.text.slice(range.from, range.to)));
+    const commands = sessionCommandCopies(members, terminalContinuationMatcher(getSettings().terminalContinuationPatterns));
     const run = (action: () => void) => {
       const current = sessionMembers(view.state.field(field).blocks, from);
       if (view.state.doc !== snapshot || current.length !== members.length ||
@@ -1086,6 +1109,29 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
         userEvent: applyPromptEvent,
       });
     });
+    const editBoundaries = editSession && (() => run(() => {
+      const source = snapshot.toString();
+      const editable = sessionForNote(source, members);
+      if (!editable) {
+        new Notice('Motto Code Block: Only closed, top-level terminal session fences can be edited.');
+        return;
+      }
+      void editSession(editable.session, path, 'note').then((markdown) => {
+        if (markdown === undefined) return;
+        if (!views.has(view) || !view.state.field(field).livePreview || view.state.readOnly ||
+            view.state.field(editorInfoField, false)?.file !== file || (file && file.path !== path)) {
+          new Notice('Motto Code Block: This terminal session is no longer editable.');
+          return;
+        }
+        run(() => {
+          const { from, to } = editable;
+          const insert = noteSessionReplacement(source, from, to, markdown, getSettings());
+          if (insert !== source.slice(from, to)) {
+            view.dispatch({ changes: { from, to, insert }, userEvent: 'motto.edit-session-boundaries' });
+          }
+        });
+      });
+    }));
     return {
       hasOutputs: members.some((block) => block.terminal?.output),
       hasCommands: commands.length > 0,
@@ -1100,6 +1146,7 @@ export function createEditorHeaders(getSettings: () => MottoSettings): {
         view.dispatch({ effects: preserveScroll(view, changeSessionPrompt.of({ from, mode })) });
       }),
       ...(!view.state.readOnly ? { writePrompt } : {}),
+      ...(editBoundaries && !view.state.readOnly ? { editBoundaries } : {}),
       copyCommands: () => run(() => { void copyCode(view.dom.ownerDocument, commands.join('\n')); }),
     };
   }

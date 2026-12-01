@@ -1,4 +1,4 @@
-import { MarkdownView, Plugin, TFile } from 'obsidian';
+import { MarkdownView, Notice, Plugin, TFile } from 'obsidian';
 import { createEditorHeaders } from './editor';
 import type { NoteFoldAction } from './folding';
 import { insertHippo } from './hippo-block';
@@ -7,6 +7,9 @@ import { parseSettings, type MottoSettings } from './settings';
 import { MottoSettingsTab } from './settings-tab';
 import { pasteTerminalTranscript, type ChooseTerminalPasteStart, type TerminalPasteOptions } from './terminal-paste';
 import { TerminalPasteModal } from './terminal-paste-modal';
+import { compilePromptPatterns } from './terminal-prompt';
+import type { EditTerminalSession } from './terminal-session';
+import { TerminalSessionModal } from './terminal-session-modal';
 
 const noteFoldCommands: Record<NoteFoldAction, string> = {
   'fold-blocks': 'Fold all code blocks',
@@ -28,6 +31,32 @@ export default class MottoCodeBlockPlugin extends Plugin {
 
   override async onload(): Promise<void> {
     this.settings = parseSettings(await this.loadData());
+    let pasteModal: TerminalPasteModal | undefined;
+    let sessionModal: TerminalSessionModal | undefined;
+    let pasteEnabled = true;
+    this.register(() => {
+      pasteEnabled = false;
+      pasteModal?.close();
+      sessionModal?.close();
+    });
+    const editSession: EditTerminalSession = (session, path, origin) => new Promise((resolve) => {
+      const { patterns, invalid } = compilePromptPatterns(
+        this.settings.terminalPromptPatterns.map(({ source, enabled }) => enabled ? source : ''),
+      );
+      if (invalid.length) {
+        new Notice(`Motto Code Block: Invalid terminal prompt pattern(s) at position ${invalid.join(', ')}.`);
+        resolve(undefined);
+        return;
+      }
+      pasteModal?.close();
+      sessionModal?.close();
+      const modal = new TerminalSessionModal(this.app, session, patterns, path, () => this.settings, origin, (markdown) => {
+        if (sessionModal === modal) sessionModal = undefined;
+        resolve(markdown);
+      });
+      sessionModal = modal;
+      modal.open();
+    });
     this.reading = new ReadingHeaders(async (path) => {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) {
@@ -39,6 +68,7 @@ export default class MottoCodeBlockPlugin extends Plugin {
     const reading = this.reading;
     this.register(() => reading.destroy());
     this.registerMarkdownPostProcessor((element, context) => {
+      if (element.closest('.motto-terminal-session-preview')) return;
       const view = !element.closest('.markdown-embed') && this.app.workspace.getLeavesOfType('markdown')
         .map((leaf) => leaf.view)
         .find((view): view is MarkdownView => view instanceof MarkdownView &&
@@ -79,7 +109,7 @@ export default class MottoCodeBlockPlugin extends Plugin {
       for (const { observer } of pending.values()) observer.disconnect();
       pending.clear();
     });
-    this.editorHeaders = createEditorHeaders(() => this.settings);
+    this.editorHeaders = createEditorHeaders(() => this.settings, editSession);
     this.registerEditorExtension(this.editorHeaders.extension);
     for (const [action, name] of Object.entries(noteFoldCommands) as [NoteFoldAction, string][]) {
       this.addCommand({
@@ -108,14 +138,9 @@ export default class MottoCodeBlockPlugin extends Plugin {
         },
       });
     }
-    let pasteModal: TerminalPasteModal | undefined;
-    let pasteEnabled = true;
-    this.register(() => {
-      pasteEnabled = false;
-      pasteModal?.close();
-    });
     const chooseStart: ChooseTerminalPasteStart = (lines, keepAnsi, mode) => new Promise((resolve) => {
       pasteModal?.close();
+      sessionModal?.close();
       const modal = new TerminalPasteModal(this.app, lines, keepAnsi, mode, (choice) => {
         if (pasteModal === modal) pasteModal = undefined;
         resolve(choice);
@@ -130,14 +155,15 @@ export default class MottoCodeBlockPlugin extends Plugin {
           if (!(view instanceof MarkdownView) || !view.file || view.getMode() !== 'source') return false;
           if (!checking) {
             const file = view.file;
+            const path = file.path;
             const readClipboard = async () => {
               const clipboard = view.containerEl.ownerDocument.defaultView?.navigator.clipboard;
               if (!clipboard) throw new Error('Clipboard API is unavailable.');
               return clipboard.readText();
             };
             const isCurrent = () => pasteEnabled && this.app.workspace.getActiveViewOfType(MarkdownView) === view &&
-              view.file === file && view.editor === editor && view.getMode() === 'source';
-            void pasteTerminalTranscript(editor, readClipboard, isCurrent, this.settings, options, chooseStart);
+              view.file === file && file.path === path && view.editor === editor && view.getMode() === 'source';
+            void pasteTerminalTranscript(editor, readClipboard, isCurrent, this.settings, options, chooseStart, editSession, path);
           }
           return true;
         },

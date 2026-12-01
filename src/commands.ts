@@ -1,4 +1,5 @@
-import type { TerminalContext } from './codeblock';
+import type { CodeBlock, TerminalContext } from './codeblock';
+import { continuationPadding, terminalContinuationMatcher, type ContinuationMatcher } from './terminal-continuation';
 import { literalPromptContext } from './terminal-prompt';
 
 export const DEFAULT_COMMAND_LANGUAGES = ['sh', 'bash', 'zsh', 'csh', 'fish', 'powershell'] as const;
@@ -64,7 +65,9 @@ export function continuesCommand(line: string, language: string): boolean {
   return (line.match(suffix)?.[0].length ?? 0) % 2 === 1;
 }
 
-export function splitCommands(text: string, language: string): CommandRange[] {
+export function splitCommands(text: string, language: string, multiline = false): CommandRange[] {
+  if (multiline) return text.trim()
+    ? [{ from: 0, to: text.length, startLine: 0, endLine: text.split('\n').length - 1 }] : [];
   const commands: CommandRange[] = [];
   let offset = 0;
   let from = 0;
@@ -83,4 +86,56 @@ export function splitCommands(text: string, language: string): CommandRange[] {
     offset = to + 1;
   }
   return commands;
+}
+
+type CommandSource = Pick<CodeBlock, 'text' | 'language' | 'terminal'>;
+
+export function commandContinuationPrefixes(
+  { text, language, terminal }: CommandSource, match = terminalContinuationMatcher(),
+): {
+  line: number; from: number; to: number;
+}[] {
+  if (!terminal?.multiline) return [];
+  const prompt = terminal.promptText || ((terminal.user || terminal.host || terminal.cwd) &&
+    formatCommandPrompt(language, { ...terminal, promptDisplay: 'inline' }));
+  const promptText = typeof prompt === 'string' ? prompt : prompt ? prompt.inlineContext + prompt.symbol : '';
+  const padding = continuationPadding(promptText);
+  const prefixes: { line: number; from: number; to: number }[] = [];
+  let from = 0;
+  for (const [line, value] of text.split('\n').entries()) {
+    if (line > 0) {
+      const length = match(value, language, padding);
+      if (length) prefixes.push({ line, from, to: from + length });
+    }
+    from += value.length + 1;
+  }
+  return prefixes;
+}
+
+export function commandBodyRanges(from: number, to: number, prefixes: ReturnType<typeof commandContinuationPrefixes>): {
+  from: number; to: number;
+}[] {
+  const ranges: { from: number; to: number }[] = [];
+  for (const prefix of prefixes) {
+    if (prefix.to <= from) continue;
+    if (prefix.from >= to) break;
+    if (prefix.from > from) ranges.push({ from, to: prefix.from });
+    from = prefix.to;
+  }
+  if (from < to) ranges.push({ from, to });
+  return ranges;
+}
+
+export function commandCopyText(
+  block: CommandSource, range = { from: 0, to: block.text.length }, prefixes = commandContinuationPrefixes(block),
+): string {
+  return commandBodyRanges(range.from, range.to, prefixes).map(({ from, to }) => block.text.slice(from, to)).join('');
+}
+
+export function sessionCommandCopies(blocks: readonly CommandSource[], match: ContinuationMatcher): string[] {
+  return blocks.flatMap((block) => {
+    const prefixes = commandContinuationPrefixes(block, match);
+    return splitCommands(block.text, block.language, block.terminal?.multiline)
+      .map((range) => commandCopyText(block, range, prefixes));
+  });
 }

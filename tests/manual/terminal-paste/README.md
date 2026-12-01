@@ -33,6 +33,22 @@ Use the stock prompts to test what happens when prompt detection doesn't recogni
 
 In Fish, run `for x in (seq 5); sleep 1; echo $x; end`, press Ctrl+C after two lines of output, and then run `figlet Motto`. Some captures put `^C¶` and the next prompt on the same line. The interrupted command and its output (including `^C`) should be pasted separately from `figlet Motto` and its output.
 
+For a continuation test, run `printf '%s\n' \` in Bash, then type `  hello` on the next line. Paste both lines and the output. The resulting `sh cmd multiline` block should still contain the terminal's `> ` marker and the two typed spaces in Source mode. Reading view and the command copy button should omit the marker but keep the spaces, newline, and backslash. In Live Preview, place the cursor on the continuation line to see the saved marker.
+
+For a Reading view highlighting check, use a `sh cmd multiline` block containing `cat <<'EOL'` followed by `> aaa`, `> bbb`, and `> EOL` on separate lines. The body and terminator should be highlighted as a heredoc even with `expand:2`, which hides the terminator in the preview.
+
+For the same heredoc pasted from zsh, the `heredoc> ` lines should stay together in one `sh cmd multiline` block, and the lines printed by `cat` should be separate output. Display and copy should omit the `heredoc> ` prefixes.
+
+For automatic detection without a trailing escape, run a multiline `for` loop in Bash, zsh, or Fish and paste the recorded transcript. The pasted block should have `cmd multiline` and preserve the original continuation prefixes (`> `, `for> `, or prompt-width Fish padding). An ordinary output line ends continuation detection until the next primary prompt. Check **Terminal continuation patterns** in settings to disable a preset or add a custom prefix; the same rules are used for paste, display, and copy. Use interactive paste to correct a boundary if the first output line is mistaken for a continuation.
+
+## Edit a terminal session
+
+1. Run **Paste terminal output (interactive)** and choose a start line. The session editor should open on **Preview**, and the note should remain unchanged.
+2. Switch to **Edit** and try splitting an output range, toggling Command/Output, growing or shrinking a range, and deleting a range to merge it into the one above. Check that the prompt is detected when a command starts on a new line. Use the prompt boundary control to adjust it manually.
+3. Switch to **Preview** to check the draft in Reading view. A leading Output range or two consecutive Output ranges can be previewed, but **Apply** should be disabled with an explanation.
+4. Apply a valid draft with multiple commands. In Live Preview, open **Edit session boundaries** from the session menu. It should open on **Edit**. Check that edits affect only the session, and that **Cancel** leaves the note unchanged. Editing existing sessions requires closed, top-level fences. The boundary-editing action is not available in Reading view.
+5. In Live Preview, place the cursor inside a command fence with more than one body line. All lines in that fence should become editable source together. Move the cursor outside the fence to restore the command preview.
+
 ## Generate sample output
 
 The image includes Cowsay, FIGlet, TOIlet, lolcat, and Python 3, with sample files in `~/work`. Try these commands for multi-line, ANSI-colored, Unicode, and JSON output:

@@ -41,15 +41,16 @@ export const editorLivePreviewField = StateField.define<boolean>({
   },
 });
 
-export class MarkdownRenderChild {
+export class Component {
   private readonly cleanups: (() => void)[] = [];
-  readonly containerEl: HTMLElement;
-
-  constructor(containerEl: HTMLElement) {
-    this.containerEl = containerEl;
-  }
 
   load(): void {}
+
+  addChild<T extends Component>(child: T): T {
+    child.load();
+    this.register(() => child.unload());
+    return child;
+  }
 
   register(cleanup: () => void): void {
     this.cleanups.push(cleanup);
@@ -57,6 +58,21 @@ export class MarkdownRenderChild {
 
   unload(): void {
     for (const cleanup of this.cleanups.splice(0).reverse()) cleanup();
+  }
+}
+
+export class MarkdownRenderChild extends Component {
+  readonly containerEl: HTMLElement;
+
+  constructor(containerEl: HTMLElement) {
+    super();
+    this.containerEl = containerEl;
+  }
+}
+
+export class MarkdownRenderer {
+  static render(): Promise<void> {
+    return Promise.resolve();
   }
 }
 

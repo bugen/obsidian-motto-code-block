@@ -56,6 +56,7 @@ export interface MottoSettings {
   commandLanguages: string[];
   outputLanguages: string[];
   terminalPromptPatterns: TerminalPromptPattern[];
+  terminalContinuationPatterns: TerminalPromptPattern[];
   terminalIgnoredCommandSuffixes: string;
   colorInlinePrompts: Record<ColorMode, boolean>;
   commandSpacing: CommandSpacing;
@@ -94,6 +95,7 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   commandLanguages: [...DEFAULT_COMMAND_LANGUAGES],
   outputLanguages: ['ansi', 'plaintext'],
   terminalPromptPatterns: DEFAULT_TERMINAL_PROMPT_PATTERNS.map((pattern) => ({ ...pattern })),
+  terminalContinuationPatterns: DEFAULT_TERMINAL_CONTINUATION_PATTERNS.map((pattern) => ({ ...pattern })),
   terminalIgnoredCommandSuffixes: '^C',
   colorInlinePrompts: { light: true, dark: true },
   commandSpacing: 'middle',
@@ -150,15 +152,17 @@ function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
 }
 
-function parseTerminalPromptPatterns(value: unknown, defaults: TerminalPromptPattern[]): TerminalPromptPattern[] {
-  if (typeof value === 'string') {
+function parseTerminalPatterns(
+  value: unknown, defaults: TerminalPromptPattern[], key: 'terminalPromptPatterns' | 'terminalContinuationPatterns',
+): TerminalPromptPattern[] {
+  if (key === 'terminalPromptPatterns' && typeof value === 'string') {
     const migrated = value.split(/\r?\n/).filter((source) => source.trim()).map((source, index) => ({
       id: `custom-${index + 1}`, source, enabled: true,
     }));
     return [...migrated, ...defaults];
   }
   if (!Array.isArray(value)) {
-    console.warn('[Motto Code Block] Invalid setting "terminalPromptPatterns"; using defaults.');
+    console.warn(`[Motto Code Block] Invalid setting "${key}"; using defaults.`);
     return defaults;
   }
   const patterns: TerminalPromptPattern[] = [];
@@ -166,11 +170,12 @@ function parseTerminalPromptPatterns(value: unknown, defaults: TerminalPromptPat
   for (const [index, pattern] of value.entries()) {
     if (!isRecord(pattern) || typeof pattern.id !== 'string' || !pattern.id || seen.has(pattern.id) ||
         typeof pattern.source !== 'string' || typeof pattern.enabled !== 'boolean') {
-      console.warn(`[Motto Code Block] Invalid terminal prompt pattern at position ${index + 1}; skipping it.`);
+      console.warn(`[Motto Code Block] Invalid "${key}" pattern at position ${index + 1}; skipping it.`);
       continue;
     }
-    const name = defaults.find(({ id }) => id === pattern.id)?.name;
-    patterns.push({ id: pattern.id, source: pattern.source, enabled: pattern.enabled, ...(name ? { name } : {}) });
+    const preset = defaults.find(({ id }) => id === pattern.id);
+    const source = key === 'terminalContinuationPatterns' && preset ? preset.source : pattern.source;
+    patterns.push({ id: pattern.id, source, enabled: pattern.enabled, ...(preset?.name ? { name: preset.name } : {}) });
     seen.add(pattern.id);
   }
   return patterns;
@@ -279,6 +284,7 @@ export function parseSettings(data: unknown): MottoSettings {
     commandLanguages: [...DEFAULT_SETTINGS.commandLanguages],
     outputLanguages: [...DEFAULT_SETTINGS.outputLanguages],
     terminalPromptPatterns: DEFAULT_SETTINGS.terminalPromptPatterns.map((pattern) => ({ ...pattern })),
+    terminalContinuationPatterns: DEFAULT_SETTINGS.terminalContinuationPatterns.map((pattern) => ({ ...pattern })),
     colorInlinePrompts: { ...DEFAULT_SETTINGS.colorInlinePrompts },
     headerStyles: {
       light: { ...DEFAULT_SETTINGS.headerStyles.light },
@@ -317,8 +323,8 @@ export function parseSettings(data: unknown): MottoSettings {
     if (typeof value === 'boolean') settings[key] = value;
     else console.warn(`[Motto Code Block] Invalid setting "${key}"; using its default.`);
   }
-  if ('terminalPromptPatterns' in data) {
-    settings.terminalPromptPatterns = parseTerminalPromptPatterns(data.terminalPromptPatterns, settings.terminalPromptPatterns);
+  for (const key of ['terminalPromptPatterns', 'terminalContinuationPatterns'] as const) {
+    if (key in data) settings[key] = parseTerminalPatterns(data[key], settings[key], key);
   }
   if ('terminalIgnoredCommandSuffixes' in data) {
     if (typeof data.terminalIgnoredCommandSuffixes === 'string') {
@@ -400,4 +406,5 @@ export function parseSettings(data: unknown): MottoSettings {
 import { DEFAULT_COMMAND_LANGUAGES } from './commands';
 import { languages } from './languages';
 import { DEFAULT_TERMINAL_PROMPT_PATTERNS, type TerminalPromptPattern } from './terminal-prompt';
+import { DEFAULT_TERMINAL_CONTINUATION_PATTERNS } from './terminal-continuation';
 

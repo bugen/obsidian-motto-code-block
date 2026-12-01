@@ -8,14 +8,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import ansiIcon from '../src/ansi.svg';
 import { createEditorHeaders } from '../src/editor';
 import { DEFAULT_SETTINGS, parseSettings, type MottoSettings } from '../src/settings';
-import { Menu, setLivePreview } from './obsidian';
+import type { EditTerminalSession } from '../src/terminal-session';
+import { Menu, Notice, setLivePreview } from './obsidian';
 
 const views: EditorView[] = [];
 const source = 'Intro\n\n```ts file:main.ts\nconst n = 1;\n```\n\n```bash title:Install\nnpm install\n```';
 
-function fixture(livePreview = true, doc = source, initialSettings: MottoSettings = DEFAULT_SETTINGS) {
+function fixture(livePreview = true, doc = source, initialSettings: MottoSettings = DEFAULT_SETTINGS, editSession?: EditTerminalSession) {
   let settings = { ...initialSettings };
-  const headers = createEditorHeaders(() => settings);
+  const headers = createEditorHeaders(() => settings, editSession);
   const mount = (preview = livePreview) => {
     const editor = {} as Editor;
     const view = new EditorView({
@@ -39,6 +40,7 @@ function fixture(livePreview = true, doc = source, initialSettings: MottoSetting
 
 afterEach(() => {
   Menu.active?.hide();
+  Notice.messages.length = 0;
   for (const view of views.splice(0)) view.destroy();
   document.body.replaceChildren();
   vi.restoreAllMocks();
@@ -49,6 +51,22 @@ function chooseSession(view: EditorView, title: string): void {
   view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
   Menu.active!.choose(title);
 }
+
+it.each([false, true])('edits only the Live Preview session, refusing a stale source (stale=%s)', async (stale) => {
+  const doc = 'Before\n\n```sh cmd\npwd\n```\n```ansi\n/work\n```\n```sh cmd\nls\n```\n\nAfter';
+  let apply: (markdown: string) => void = () => { throw new Error('Editor did not open.'); };
+  const open = vi.fn<EditTerminalSession>(() => new Promise((resolve) => { apply = resolve; }));
+  const { view } = fixture(true, doc, DEFAULT_SETTINGS, open);
+  chooseSession(view, 'Edit session boundaries');
+  expect(open.mock.calls[0]?.[0].lines).toEqual(['pwd', '/work', 'ls']);
+  expect(open.mock.calls[0]?.[2]).toBe('note');
+  if (stale) view.dispatch({ changes: { from: doc.length, insert: ' changed' } });
+  apply('```sh cmd multiline\npwd\n/work\n```\n```sh cmd\nls\n```');
+  await Promise.resolve();
+  expect(view.state.doc.toString()).toBe(stale ? `${doc} changed`
+    : 'Before\n\n```sh cmd multiline\npwd\n/work\n```\n```sh cmd\nls\n```\n\nAfter');
+  expect(Notice.messages).toEqual(stale ? [expect.stringContaining('terminal session has changed')] : []);
+});
 
 describe('pasting into ANSI fences', () => {
   function paste(view: EditorView, text: string): void {
@@ -456,7 +474,7 @@ describe('live preview headers', () => {
     style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
     document.head.append(style);
     try {
-      const { view } = fixture(true, '```bash cmd\npwd\nls\n```\n```ansi expand\noutput\n```\n```bash cmd fold\nid\n```');
+      const { view } = fixture(true, '```bash cmd\npwd\n```\n```bash cmd\nls\n```\n```ansi expand\noutput\n```\n```bash cmd fold\nid\n```');
       const sourceView = document.createElement('div');
       sourceView.className = 'markdown-source-view mod-cm6';
       view.dom.before(sourceView);
@@ -472,6 +490,7 @@ describe('live preview headers', () => {
       clientWidth(document.documentElement, () => 1000);
       vi.spyOn(view.scrollDOM, 'getBoundingClientRect').mockImplementation(() => new DOMRect(paneLeft, 50, paneWidth, 300));
       vi.spyOn(first!, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 80, 460, 28));
+      vi.spyOn(second!, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 140, 460, 28));
       const foldedHeader = view.contentDOM.querySelector('.motto-command-header')!;
       vi.spyOn(foldedHeader, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 300, 460, 28));
       const measure = () => new Promise<void>((resolve) => {
@@ -482,7 +501,7 @@ describe('live preview headers', () => {
       const marker = menu.closest('.motto-command-marker');
       const placement = () => menu.closest('.motto-session-menu-side');
       const assertGutter = (outside: boolean) => {
-        expect(buttons).toHaveLength(2);
+        expect(buttons).toHaveLength(3);
         for (const button of buttons) {
           const buttonStyle = getComputedStyle(button);
           expect(buttonStyle.position).toBe('absolute');
@@ -726,6 +745,64 @@ describe('live preview headers', () => {
     expect(view.dom.querySelector('.motto-command-header .motto-language-icon')?.getAttribute('src')).toBe(ansiIcon);
     expect([...view.dom.querySelectorAll('.motto-ansi-standalone code')].map((code) => code.textContent))
       .toEqual(['output']);
+  });
+
+  it('hides multiline prompt prefixes in preview but reveals all of them during source editing', () => {
+    const raw = 'if true\n>   echo ok\n> fi';
+    const doc = `Intro\n\n\`\`\`sh cmd multiline\n${raw}\n\`\`\``;
+    const { view } = fixture(true, doc);
+    const rows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent);
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    expect(rows()[1]).toBe('  echo ok');
+    expect(view.dom.querySelectorAll('.motto-command-copy')).toHaveLength(1);
+    view.dom.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith('if true\n  echo ok\nfi');
+    view.dispatch({ selection: { anchor: doc.indexOf('echo') } });
+    expect(rows()).toEqual([]);
+    expect([...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent))
+      .toEqual(['Intro', '', '```sh cmd multiline', 'if true', '>   echo ok', '> fi', '```']);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('edits the entire multi-command fence as source, then restores its preview without changing neighboring blocks', () => {
+    const body = 'pwd\nls\nwhoami';
+    const doc = `Intro\n\n\`\`\`sh cmd expand:1\n${body}\n\`\`\`\n\`\`\`sh cmd\ndate\n\`\`\``;
+    const { view } = fixture(true, doc);
+    const commandRows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent);
+    const sourceRows = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
+    expect(commandRows()).toEqual(['$pwd', '$date']);
+    expect(sourceRows()).not.toContain('whoami');
+    view.dispatch({ selection: { anchor: doc.indexOf('pwd') } });
+    expect(commandRows()).toEqual(['$date']);
+    expect(sourceRows().slice(2, 7)).toEqual(['```sh cmd expand:1', 'pwd', 'ls', 'whoami', '```']);
+    const selectAll = new KeyboardEvent('keydown', { key: 'a', ctrlKey: true });
+    expect(runScopeHandlers(view, selectAll, 'editor')).toBe(true);
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(body);
+    view.dispatch(view.state.replaceSelection('cd\nls\nwhoami'));
+    expect(commandRows()).toEqual(['$date']);
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(commandRows()).toEqual(['$cd', '$date']);
+    expect(sourceRows()).not.toContain('whoami');
+    expect(view.state.doc.toString()).toBe(doc.replace('pwd', 'cd'));
+  });
+
+  it('refreshes visible continuations and all command copy actions when continuation settings change', () => {
+    const body = 'first\nmore>   second';
+    const doc = `Intro\n\n\`\`\`sh cmd multiline title:Demo\n${body}\n\`\`\`\n\`\`\`sh cmd\nnext\n\`\`\``;
+    const settings = { ...DEFAULT_SETTINGS, showHeaderCopyButton: true };
+    const { view, updateSettings } = fixture(true, doc, settings);
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const continuation = () => view.contentDOM.querySelectorAll('.motto-command-line')[1]?.textContent;
+    expect(continuation()).toBe('more>   second');
+    updateSettings({ ...settings, terminalContinuationPatterns: [{ id: 'custom-1', source: '^more> ', enabled: true }] });
+    expect(continuation()).toBe('  second');
+    view.dom.querySelector<HTMLButtonElement>('.motto-command-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith('first\n  second');
+    view.dom.querySelector<HTMLButtonElement>('.motto-header-copy')!.click();
+    expect(write).toHaveBeenLastCalledWith('first\n  second');
+    chooseSession(view, 'Copy all commands');
+    expect(write).toHaveBeenLastCalledWith('first\n  second\nnext');
+    expect(view.state.doc.toString()).toBe(doc);
   });
 
   it.each([

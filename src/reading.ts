@@ -8,8 +8,9 @@ import { ReadingCommandView, ReadingOutputView, matchesReadingCode } from './com
 import { ansiPreview } from './command-render';
 import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
-import { splitCommands } from './commands';
+import { sessionCommandCopies } from './commands';
 import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionOutputAction, type SessionPromptMode } from './session-menu';
+import { terminalContinuationMatcher } from './terminal-continuation';
 
 interface SessionState {
   outputAction?: SessionOutputAction;
@@ -167,10 +168,10 @@ export class ReadingHeaders {
     return new SessionMenu(pre.ownerDocument, () => {
       const from = mount.block.terminal?.sessionFrom;
       if (from === undefined) return;
-      const blocks = parseCodeBlocks(mount.document.source, this.getSettings()).blocks
+      const settings = this.getSettings();
+      const blocks = parseCodeBlocks(mount.document.source, settings).blocks
         .filter((block) => block.terminal?.sessionFrom === from);
-      const commands = blocks.flatMap((block) =>
-        splitCommands(block.text, block.language).map((range) => block.text.slice(range.from, range.to)));
+      const commands = sessionCommandCopies(blocks, terminalContinuationMatcher(settings.terminalContinuationPatterns));
       const document = mount.document;
       const act = (update: (state: SessionState) => void, redraw: () => void) => {
         if (this.mounts.get(pre) !== mount || mount.document !== document || mount.block.terminal?.sessionFrom !== from) return;
