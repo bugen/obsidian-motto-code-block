@@ -318,8 +318,7 @@ export class MottoSettingsTab extends PluginSettingTab {
       noCommands);
     this.addThemeGroup(output, (parent, mode, refresh) => this.addOutputBackground(parent, mode, refresh));
     this.addThemeGroup(output, (parent, mode, refresh) => this.addOutputToggleAppearance(parent, mode, refresh));
-    this.addToggle(output, 'tapMyHippo', 'Tap my hip-po!',
-      'Let Hippo blocks and Hippo output toggles speak.');
+    this.addToggle(output, 'tapMyHippo', 'Tap my hip-po!', 'Let hippos speak.');
   }
 
   private addThemeSelector(parent = this.containerEl): void {
