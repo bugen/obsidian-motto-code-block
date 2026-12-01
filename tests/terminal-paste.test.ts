@@ -88,7 +88,7 @@ it.each([true, false])('registers editor-only paste and inserts one adjacent Mar
   expect(trigger(keep)).toBe(true);
   await vi.waitFor(() => {
     const output = keep ? '```ansi\n\\x1B[32m\\x09C:\\\\work\\x1B[0m\n```' : '```plaintext\n\tC:\\work\n```';
-    const info = '```bash cmd prompt-text:"custom!$" prompt-display:hide';
+    const info = '```sh cmd prompt-text:"custom!$" prompt-display:hide';
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
       `\n${info}\npwd\n\`\`\`\n${output}\n${info}\nls\n\`\`\`\n\n`,
     );
@@ -103,11 +103,11 @@ it.each([
   const prompt = 'tester@host ~/work>';
   vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue(`${prompt} pwd\n\x1b[32mresult\x1b[0m\n${prompt} ls`);
   expect(trigger(keep, false, mode)).toBe(true);
-  const language = mode === 'shell' ? 'bash' : 'powershell';
+  const language = mode === 'shell' ? 'sh' : 'powershell';
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledOnce();
     const markdown = editor.replaceSelection.mock.calls[0]?.[0];
-    expect(markdown?.match(/^```(?:bash|powershell) cmd/gm)).toEqual([
+    expect(markdown?.match(/^```\w+ cmd/gm)).toEqual([
       `\`\`\`${language} cmd`, `\`\`\`${language} cmd`,
     ]);
     expect(markdown).toContain(keep ? '```ansi\n\\x1B[32mresult\\x1B[0m\n```' : '```plaintext\nresult\n```');
@@ -129,10 +129,10 @@ it.each([true, false])('keeps styling that starts after the command echo (keep A
   await vi.waitFor(() => {
     const markdown = editor.replaceSelection.mock.calls[0]?.[0];
     expect(markdown).toBe(
-      '\n```bash cmd prompt:"demo@node:~/work" prompt-display:hide\nls\n```\n' +
+      '\n```sh cmd prompt:"demo@node:~/work" prompt-display:hide\nls\n```\n' +
       (keep ? '```ansi\n\\x1B[1m\\x1B[34mascii\\x1B[22m\\x1B[39m    \\x1B[1m\\x1B[34msrc\nlib\\x1B[22m\\x1B[39m\n```\n'
         : '```plaintext\nascii    src\nlib\n```\n') +
-      '```bash cmd prompt:"demo@node:~/work" prompt-display:hide\ncd\n```\n\n',
+      '```sh cmd prompt:"demo@node:~/work" prompt-display:hide\ncd\n```\n\n',
     );
   });
 });
@@ -163,7 +163,7 @@ it('skips the script header and uses the selected line and ANSI toggle after loa
   picker.paste.click();
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      '\n```bash cmd\npwd\n```\n```ansi\n\\x1B[0m\\x1B[34mresult\\x1B[0m\n```\n\n',
+      '\n```sh cmd\npwd\n```\n```ansi\n\\x1B[0m\\x1B[34mresult\\x1B[0m\n```\n\n',
     );
   });
 });
@@ -198,7 +198,7 @@ it.each(['shell', 'powershell'] as const)('uses the %s choice in the interactive
   picker.mode!.value = mode;
   picker.selectLine(1);
   picker.paste.click();
-  const language = mode === 'shell' ? 'bash' : 'powershell';
+  const language = mode === 'shell' ? 'sh' : 'powershell';
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
       `\n\`\`\`${language} cmd prompt-text:"work>" prompt-display:hide\npwd\n\`\`\`\n\`\`\`plaintext\nresult\n\`\`\`\n\n`,
@@ -239,7 +239,7 @@ it('shows only the redrawn prompt and does not paste the erased prompt as a comm
   picker.selectLine(2);
   picker.paste.click();
   await vi.waitFor(() => {
-    expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith('\n```bash cmd\nprintf "$ "\n```\n\n');
+    expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith('\n```sh cmd\nprintf "$ "\n```\n\n');
   });
 });
 
@@ -299,7 +299,7 @@ it.each([
   trigger(false);
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      `\n${commands.map((command) => `\`\`\`bash cmd\n${command}\n\`\`\``).join('\n')}\n\n`,
+      `\n${commands.map((command) => `\`\`\`sh cmd\n${command}\n\`\`\``).join('\n')}\n\n`,
     );
   });
 });
@@ -313,9 +313,9 @@ it.each([true, false])('uses only enabled prompt patterns when pasting (host%% e
   trigger(false);
   await vi.waitFor(() => {
     const output = `100% finished${enabled ? '' : '\nhost% ls'}`;
-    const next = enabled ? '\n```zsh cmd prompt-text:"host%" prompt-display:hide\nls\n```' : '';
+    const next = enabled ? '\n```sh cmd prompt-text:"host%" prompt-display:hide\nls\n```' : '';
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      `\n\`\`\`bash cmd\npwd\n\`\`\`\n\`\`\`plaintext\n${output}\n\`\`\`${next}\n\n`,
+      `\n\`\`\`sh cmd\npwd\n\`\`\`\n\`\`\`plaintext\n${output}\n\`\`\`${next}\n\n`,
     );
   });
 });

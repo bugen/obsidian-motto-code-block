@@ -101,16 +101,16 @@ describe('terminal transcript parsing', () => {
       '<OTHER> demo@host:~/work/logs$ touch marker',
     ].join('\n'));
     expect(parsed.map(({ prompt, command, output }) => [prompt.language, command, output])).toEqual([
-      ['bash', './service.sh start', ['starting ...', '']],
-      ['bash', './service.sh  check', ['result']],
-      ['bash', 'touch marker', []],
+      ['sh', './service.sh start', ['starting ...', '']],
+      ['sh', './service.sh  check', ['result']],
+      ['sh', 'touch marker', []],
     ]);
     expect(parsed[2]?.prompt.context?.cwd).toBe('~/work/logs');
   });
 
   it('does not switch shell mode for a PowerShell-shaped prompt or split shell redirection in PowerShell mode', () => {
     expect(entries('PS C:\\work> Write-Output $ text')[0])
-      .toMatchObject({ command: 'Write-Output $ text', prompt: { language: 'bash' } });
+      .toMatchObject({ command: 'Write-Output $ text', prompt: { language: 'sh' } });
     expect(parseTerminalTranscript('demo@host:~$ echo > file', createPromptDetector([], 'powershell')))
       .toEqual({ error: 'missing-prompt' });
   });
@@ -129,18 +129,19 @@ describe('terminal transcript parsing', () => {
     ].join('\n');
     const parsed = entries(transcript, createPromptDetector(patterns));
     expect(parsed.map(({ prompt, command }) => [prompt.language, prompt.text, command])).toEqual([
-      ['bash', 'dev@gateway:~$', 'ssh node'],
-      ['bash', 'dev@node:~/src$', 'pwd'],
-      ['bash', '(PROD) [dev@node ~/src]$', 'ls'],
-      ['bash', 'bash-5.2#', 'whoami'],
-      ['zsh', 'dev@laptop my folder %', 'echo ready'],
-      ['zsh', 'laptop%', 'ls'],
+      ['sh', 'dev@gateway:~$', 'ssh node'],
+      ['sh', 'dev@node:~/src$', 'pwd'],
+      ['sh', '(PROD) [dev@node ~/src]$', 'ls'],
+      ['sh', 'bash-5.2#', 'whoami'],
+      ['sh', 'dev@laptop my folder %', 'echo ready'],
+      ['sh', 'laptop%', 'ls'],
     ]);
     expect(parsed[4]?.output).toEqual(['100% complete']);
     const { blocks, diagnostics } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
     expect(diagnostics).toEqual([]);
-    expect(blocks.filter(({ language }) => language === 'zsh').map(({ terminal }) => terminal?.promptText))
-      .toEqual(['dev@laptop my folder %', 'laptop%']);
+    expect(blocks.filter(({ terminal }) => terminal?.promptText?.endsWith('%'))
+      .map(({ language, terminal }) => [language, terminal?.promptText]))
+      .toEqual([['sh', 'dev@laptop my folder %'], ['sh', 'laptop%']]);
     const redirected = 'laptop% echo > file';
     expect(entries(redirected, createPromptDetector(patterns, 'shell'))[0]?.command).toBe('echo > file');
     expect(parseTerminalTranscript(redirected, createPromptDetector(patterns, 'powershell')))
@@ -148,7 +149,7 @@ describe('terminal transcript parsing', () => {
   });
 
   it.each([
-    ['demo@host:~$ echo \\\n>   hello\nhello\ndemo@host:~$ pwd', 'echo \\\n  hello', 'bash'],
+    ['demo@host:~$ echo \\\n>   hello\nhello\ndemo@host:~$ pwd', 'echo \\\n  hello', 'sh'],
     ['PS C:\\work> Write-Output `\n>>   hello\nhello\nPS C:\\work\\logs> pwd', 'Write-Output `\n  hello', 'powershell'],
   ])('keeps continuation lines with their commands', (text, command, language) => {
     const parsed = entries(text, createPromptDetector([], language === 'powershell' ? 'powershell' : 'shell'));
@@ -215,7 +216,7 @@ describe('terminal transcript parsing', () => {
     expect(entries('dev:ABC,D$ pwd\nremote!$ ls', createPromptDetector(patterns)).map((entry) => entry.command))
       .toEqual(['pwd', 'ls']);
     const detect: PromptDetector = (line) => line.startsWith('!')
-      ? { prompt: { text: '!', language: 'bash', marker: '$' }, command: line.slice(1) } : undefined;
+      ? { prompt: { text: '!', language: 'sh', marker: '$' }, command: line.slice(1) } : undefined;
     expect(entries('!pwd\n/foo\n!ls', detect).map((entry) => entry.command)).toEqual(['pwd', 'ls']);
   });
 
@@ -242,9 +243,9 @@ it('round-trips adjacent command/output fences in both ANSI modes, including fen
     const { blocks, diagnostics } = parseCodeBlocks(markdown);
     expect(diagnostics).toEqual([]);
     expect(blocks.map((block) => [block.language, block.text, block.terminal?.session])).toEqual([
-      ['bash', 'pwd', 'first'],
+      ['sh', 'pwd', 'first'],
       [keepAnsi ? 'ansi' : 'plaintext', [keepAnsi ? String.raw`\x1B[31mred\x1B[0m` : 'red', ...outputs.slice(1)].join('\n'), undefined],
-      ['bash', 'cd work', 'middle'], ['bash', 'ls', 'last'],
+      ['sh', 'cd work', 'middle'], ['sh', 'ls', 'last'],
     ]);
     expect(blocks[0]?.terminal?.cwd).toBe('~/`folder`');
   }

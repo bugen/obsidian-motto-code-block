@@ -4,7 +4,7 @@ type Marker = '$' | '#' | '>' | '%';
 
 export interface TranscriptPrompt {
   text: string;
-  language: 'bash' | 'zsh' | 'powershell';
+  language: 'sh' | 'powershell';
   marker: Marker;
   context?: TerminalContext;
 }
@@ -88,7 +88,7 @@ function matchPrompt(line: string, end: number, mode: TranscriptShellMode): Prom
   if (!isMarker(marker) || (end < line.length && line[end] !== ' ' && line[end] !== '\t')) return;
   const text = line.slice(0, end);
   const context = literalPromptContext(text);
-  const language = mode === 'powershell' ? 'powershell' : marker === '%' ? 'zsh' : 'bash';
+  const language = mode === 'powershell' ? 'powershell' : 'sh';
   return {
     prompt: { text, marker, language, ...(context ? { context } : {}) },
     command: line.slice(end === line.length ? end : end + 1),
