@@ -31,6 +31,8 @@ In Obsidian, run **Paste Shell terminal output (strip ANSI)**. To try **Paste Sh
 
 Use the stock prompts to test what happens when prompt detection doesn't recognize a theme. For a zsh prompt that matches the built-in pattern, run `PROMPT='%n@%m %~ %% '` before recording. Use Bash as a baseline for automatic detection. Fish is included to test its transcript format; the paste feature does not currently identify `fish` as an output language.
 
+In Fish, run `for x in (seq 5); sleep 1; echo $x; end`, press Ctrl+C after two lines of output, and then run `figlet Motto`. Some captures put `^C¶` and the next prompt on the same line. The interrupted command and its output (including `^C`) should be pasted separately from `figlet Motto` and its output.
+
 ## Generate sample output
 
 The image includes Cowsay, FIGlet, TOIlet, lolcat, and Python 3, with sample files in `~/work`. Try these commands for multi-line, ANSI-colored, Unicode, and JSON output:

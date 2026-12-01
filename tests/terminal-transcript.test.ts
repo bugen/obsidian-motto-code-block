@@ -183,6 +183,26 @@ describe('terminal transcript parsing', () => {
       .toEqual({ error: 'all-commands-ignored' });
   });
 
+  it('keeps output from a fish command interrupted before an empty prompt with a status tag', () => {
+    const prompt = 'tester@c087f32afc22 ~/work';
+    const command = 'for x in (seq 5); sleep 1; echo $x; end';
+    const result = parseTerminalTranscript([
+      `${prompt}> ${command}`, '1', '2', `^C\u00b6${' '.repeat(152)}${prompt} [SIGINT]>`,
+    ].join('\n'), undefined, ['^C']);
+    expect(result).toMatchObject({ entries: [{ command, output: ['1', '2', '^C'] }] });
+  });
+
+  it('ends a fish continuation at an interrupt redraw without treating a lookalike as a prompt', () => {
+    const prompt = 'tester@host ~/work>';
+    const output = '^C\u00b6    another> not a prompt';
+    const parsed = entries([
+      `${prompt} echo \\`, `\u0003\u00b6    ${prompt} pwd`, '/work', output, prompt,
+    ].join('\n'));
+    expect(parsed.map(({ command, output }) => [command, output])).toEqual([
+      ['echo \\', ['^C']], ['pwd', ['/work', output]],
+    ]);
+  });
+
   it.each([true, false])('pairs a prompt without a command with its own output (keep ANSI=%s)', (keepAnsi) => {
     const prompt = '(PROD) [demo@node ~]$';
     const finalOutput = '\x1b[32mlogout\x1b[0m';

@@ -11,6 +11,9 @@ export interface TranscriptEntry {
 export type TranscriptResult = { entries: TranscriptEntry[] } |
   { error: 'missing-prompt' | 'missing-command' | 'output-before-command' | 'all-commands-ignored' };
 
+// eslint-disable-next-line no-control-regex -- Fish's Ctrl-C redraw can contain a literal ETX.
+const fishInterruptRedraw = /^(?:\^C|\u0003)\u00b6[ \t]*/u;
+
 export function splitTerminalTranscript(text: string): string[] {
   const lines = text.replace(/\r+\n/gu, '\n').split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
@@ -49,15 +52,21 @@ export function parseTerminalTranscript(
   for (let i = 1; i < lines.length; i++) {
     const raw = lines[i]!;
     const line = ansiText(raw);
-    if (continued) {
+    const redraw = prompt.language === 'sh' && command.length > 0 ? fishInterruptRedraw.exec(line) : null;
+    const afterInterrupt = redraw ? detect(line.slice(redraw[0].length), reference) : undefined;
+    if (!afterInterrupt && continued) {
       const body = line.replace(prompt.language === 'powershell' ? /^>>[ \t]/ : /^>[ \t]/, '');
       command.push(body);
       lastCommandLine = raw;
       continued = continuesCommand(body, prompt.language);
       continue;
     }
-    const next = detect(line, reference);
+    const next = afterInterrupt ?? detect(line, reference);
     if (next) {
+      if (afterInterrupt) {
+        output.push('^C');
+        hasOutput = true;
+      }
       flush();
       prompt = next.prompt;
       if (!next.approximate) reference = prompt;

@@ -304,6 +304,33 @@ it.each([
   });
 });
 
+it.each([true, false])('separates commands across a fish Ctrl-C redraw (keep ANSI=%s)', async (keep) => {
+  const { editor, trigger } = await fixture();
+  const prompt = 'tester@c087f32afc22 ~/work>';
+  const art = [
+    ' _            _',
+    '| |_ ___  ___| |_',
+    String.raw`| __/ _ \/ __| __|`,
+    String.raw`| ||  __/\__ \ |_`,
+    String.raw` \__\___||___/\__|`,
+  ].join('\n');
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue([
+    `${prompt} figlet |test |lolcat`,
+    `^C\x1b[7m\u00b6\x1b[0m${' '.repeat(152)}${prompt} figlet test |lolcat`,
+    `\x1b[32m${art}\x1b[0m`, '', prompt,
+  ].join('\n'));
+  trigger(keep);
+  const output = keep ? `\`\`\`ansi\n\\x1B[32m${art.replaceAll('\\', '\\\\')}\\x1B[0m\n\n\`\`\``
+    : `\`\`\`plaintext\n${art}\n\n\`\`\``;
+  const info = `\`\`\`sh cmd prompt-text:"${prompt}" prompt-display:hide`;
+  const interrupt = `\`\`\`${keep ? 'ansi' : 'plaintext'}\n^C\n\`\`\``;
+  await vi.waitFor(() => {
+    expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
+      `\n${info}\nfiglet |test |lolcat\n\`\`\`\n${interrupt}\n${info}\nfiglet test |lolcat\n\`\`\`\n${output}\n\n`,
+    );
+  });
+});
+
 it.each([true, false])('uses only enabled prompt patterns when pasting (host%% enabled=%s)', async (enabled) => {
   const { terminalPromptPatterns } = parseSettings({ terminalPromptPatterns: '(' });
   terminalPromptPatterns[0]!.enabled = false;
