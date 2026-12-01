@@ -9,8 +9,6 @@ Motto Code Block enhances the look of code blocks in Obsidian and displays termi
 > [!WARNING]
 > **Experimental:** [Terminal output paste](#terminal-output-paste) is currently reliable only with standard Bash prompts.
 
-https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01
-
 [Watch the terminal output paste demo (MP4, 1 MB)](https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01)
 
 ## Features
