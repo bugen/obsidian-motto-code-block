@@ -1,24 +1,25 @@
 import { Modal, ToggleComponent, type App } from 'obsidian';
 import { ansiText, createAnsiRenderer } from './ansi';
 import type { TerminalPasteStart } from './terminal-paste';
+import type { TranscriptShellMode } from './terminal-prompt';
 
 const pageSize = 30;
 
 export class TerminalPasteModal extends Modal {
   private readonly lines: readonly string[];
   private readonly keepAnsi: boolean;
-  private readonly missingPrompt: boolean;
+  private readonly mode: TranscriptShellMode | undefined;
   private readonly onFinish: (choice?: TerminalPasteStart) => void;
   private choice: TerminalPasteStart | undefined;
 
   constructor(
-    app: App, lines: readonly string[], keepAnsi: boolean, missingPrompt: boolean,
+    app: App, lines: readonly string[], keepAnsi: boolean, mode: TranscriptShellMode | undefined,
     onFinish: (choice?: TerminalPasteStart) => void,
   ) {
     super(app);
     this.lines = lines;
     this.keepAnsi = keepAnsi;
-    this.missingPrompt = missingPrompt;
+    this.mode = mode;
     this.onFinish = onFinish;
   }
 
@@ -28,14 +29,28 @@ export class TerminalPasteModal extends Modal {
     const description = this.contentEl.createEl('p');
     description.textContent = this.lines.length === 0
       ? 'The clipboard is empty.'
-      : `${this.missingPrompt ? "The first line doesn't start with a terminal prompt. " : ''}` +
+      : `${this.mode === 'powershell' ? "The first line doesn't start with a PowerShell prompt. " :
+        this.mode === 'shell' ? "The first line doesn't start with a shell prompt. " : ''}` +
         'Select the line with the first prompt. Any lines above it will be skipped.';
 
     const header = this.contentEl.createDiv();
     header.className = 'motto-terminal-paste-header';
     const count = header.createSpan();
     count.setAttribute('role', 'status');
-    const ansiOption = header.createDiv();
+    const options = header.createDiv();
+    options.className = 'motto-terminal-paste-options';
+    const shellPicker = this.mode === undefined ? options.createEl('select') : undefined;
+    if (shellPicker) {
+      shellPicker.className = 'dropdown';
+      shellPicker.setAttribute('aria-label', 'Shell type');
+      const shellOption = shellPicker.createEl('option');
+      shellOption.value = 'shell';
+      shellOption.textContent = 'Shell';
+      const powerShellOption = shellPicker.createEl('option');
+      powerShellOption.value = 'powershell';
+      powerShellOption.textContent = 'PowerShell';
+    }
+    const ansiOption = options.createDiv();
     ansiOption.className = 'motto-terminal-paste-ansi';
     const ansiLabel = ansiOption.createSpan();
     ansiLabel.setAttribute('aria-hidden', 'true');
@@ -124,7 +139,8 @@ export class TerminalPasteModal extends Modal {
     });
     paste.addEventListener('click', () => {
       if (startLine === undefined) return;
-      this.choice = { startLine, keepAnsi: toggle.getValue() };
+      const mode = this.mode ?? (shellPicker?.value === 'powershell' ? 'powershell' : 'shell');
+      this.choice = { startLine, keepAnsi: toggle.getValue(), mode };
       this.close();
     });
     this.titleEl.tabIndex = -1;

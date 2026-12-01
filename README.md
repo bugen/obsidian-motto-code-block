@@ -183,11 +183,9 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 
 [Watch the demo](#key-feature-demos) to see how to paste a terminal transcript into Obsidian and toggle its output.
 
-![Motto paste commands in the Obsidian command palette](./screenshots/command_pallet_paste.png)
-
 1. Copy the terminal transcript.
 2. In Live Preview or Source mode, place the cursor outside existing code blocks.
-3. In the command palette, run **Paste terminal output (keep ANSI)** or **Paste terminal output (strip ANSI)**.
+3. In the command palette, choose **Paste Shell terminal output** or **Paste PowerShell terminal output**, and pick the **keep ANSI** or **strip ANSI** variant. To choose the shell type, start line, and ANSI handling in a preview, use **Paste terminal output (interactive)**.
 
 ### To keep terminal colors
 
@@ -290,11 +288,9 @@ These commands insert editable Markdown in Live Preview or Source mode.
 
 | Command | Effect |
 | --- | --- |
-| Paste terminal output (keep ANSI) | Detect the shell automatically and preserve ANSI colors and styles. |
-| Paste terminal output (strip ANSI) | Detect the shell automatically and paste plain output. |
-| Paste terminal output (interactive) | Always preview the transcript and choose where to start and whether to keep ANSI. |
-| Paste Bash terminal output (keep ANSI) | Use Bash-style prompt detection and preserve ANSI colors and styles. |
-| Paste Bash terminal output (strip ANSI) | Use Bash-style prompt detection and paste plain output. |
+| Paste terminal output (interactive) | Preview the transcript and choose the shell type, start line, and whether to keep ANSI. |
+| Paste Shell terminal output (keep ANSI) | Use shell prompt detection and preserve ANSI colors and styles. |
+| Paste Shell terminal output (strip ANSI) | Use shell prompt detection and paste plain output. |
 | Paste PowerShell terminal output (keep ANSI) | Use PowerShell prompt detection and preserve ANSI colors and styles. |
 | Paste PowerShell terminal output (strip ANSI) | Use PowerShell prompt detection and paste plain output. |
 

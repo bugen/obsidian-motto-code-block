@@ -9,7 +9,7 @@ export interface TranscriptPrompt {
   context?: TerminalContext;
 }
 
-export type TranscriptShellMode = 'auto' | 'bash' | 'powershell';
+export type TranscriptShellMode = 'shell' | 'powershell';
 
 export interface TerminalPromptPattern {
   id: string;
@@ -35,8 +35,7 @@ const bashPrompt = /^([\w.-]+)@([\w.-]+):((?:~|\/)[^$#]*?)([$#])(?=[ \t]|$)/;
 const powerShellPrompt = /^[Pp][Ss][ \t]+((?:[A-Za-z]:[\\/]|\\\\)[^>]*?)>(?=[ \t]|$)/;
 const bareBashPrompt = /^([$#])(?=[ \t]|$)/;
 const fallbackPrompt: Record<TranscriptShellMode, RegExp> = {
-  auto: /^(?![ \t])[^$#>]*[$#>](?=[ \t]|$)/,
-  bash: /^(?![ \t])[^$#]*[$#](?=[ \t]|$)/,
+  shell: /^(?![ \t])[^$#>]*[$#>](?=[ \t]|$)/,
   powershell: /^(?![ \t])[^>]*>(?=[ \t]|$)/,
 };
 const endMarker = /[$#>%]$/;
@@ -84,12 +83,12 @@ export function literalPromptContext(text: string): TerminalContext | undefined 
   if (powershell?.[0] === core) return { cwd: powershell[1]! };
 }
 
-function matchPrompt(line: string, end: number): PromptMatch | undefined {
+function matchPrompt(line: string, end: number, mode: TranscriptShellMode): PromptMatch | undefined {
   const marker = line[end - 1];
   if (!isMarker(marker) || (end < line.length && line[end] !== ' ' && line[end] !== '\t')) return;
   const text = line.slice(0, end);
   const context = literalPromptContext(text);
-  const language = marker === '>' ? 'powershell' : marker === '%' ? 'zsh' : 'bash';
+  const language = mode === 'powershell' ? 'powershell' : marker === '%' ? 'zsh' : 'bash';
   return {
     prompt: { text, marker, language, ...(context ? { context } : {}) },
     command: line.slice(end === line.length ? end : end + 1),
@@ -114,12 +113,12 @@ function decorationMask(text: string): Uint8Array {
   return mask;
 }
 
-export function createPromptDetector(patterns: readonly RegExp[] = [], mode: TranscriptShellMode = 'auto'): PromptDetector {
+export function createPromptDetector(patterns: readonly RegExp[] = [], mode: TranscriptShellMode = 'shell'): PromptDetector {
   const row = new Uint16Array(promptLimit + 1);
   let remaining = comparisonLimit;
 
   function supportsMode(result: PromptMatch): boolean {
-    return mode === 'auto' || (mode === 'bash' ? result.prompt.language !== 'powershell' : result.prompt.language === mode);
+    return mode !== 'powershell' || result.prompt.marker === '>';
   }
 
   function similar(candidate: string, reference: string): boolean {
@@ -151,7 +150,7 @@ export function createPromptDetector(patterns: readonly RegExp[] = [], mode: Tra
 
   return (line, reference) => {
     if (reference && line.startsWith(reference.text)) {
-      const exact = matchPrompt(line, reference.text.length);
+      const exact = matchPrompt(line, reference.text.length, mode);
       if (exact && supportsMode(exact)) return exact;
     }
     const sample = line.slice(0, promptLimit + 1);
@@ -160,7 +159,7 @@ export function createPromptDetector(patterns: readonly RegExp[] = [], mode: Tra
     for (const pattern of patterns) {
       const match = pattern.exec(sample);
       if (match?.index === 0 && endMarker.test(match[0]) && match[0].length <= promptLimit) {
-        const result = matchPrompt(line, match[0].length);
+        const result = matchPrompt(line, match[0].length, mode);
         if (result && supportsMode(result)) return result;
         if (result) incompatiblePrompt = true;
       }
@@ -170,7 +169,7 @@ export function createPromptDetector(patterns: readonly RegExp[] = [], mode: Tra
     const core = sample.slice(offset);
     const standard = bashPrompt.exec(core) ?? powerShellPrompt.exec(core) ?? bareBashPrompt.exec(core);
     if (standard) {
-      const result = matchPrompt(line, offset + standard[0].length);
+      const result = matchPrompt(line, offset + standard[0].length, mode);
       if (result) {
         // A recognized prompt outweighs markers inside its command.
         if (!supportsMode(result)) return;
@@ -179,7 +178,7 @@ export function createPromptDetector(patterns: readonly RegExp[] = [], mode: Tra
     }
     const fallback = fallbackPrompt[mode].exec(core);
     if (!fallback || offset + fallback[0].length > promptLimit) return;
-    const result = matchPrompt(line, offset + fallback[0].length);
+    const result = matchPrompt(line, offset + fallback[0].length, mode);
     if (!result || !reference) return result;
     if (sameShape(result.prompt, reference)) return result;
     if (result.prompt.marker !== reference.marker || result.prompt.context || reference.context) return;

@@ -91,7 +91,7 @@ describe('terminal transcript parsing', () => {
     ]);
   });
 
-  it.each(['auto', 'bash'] as const)('handles angle-bracket tags in Linux transcripts (%s)', (mode) => {
+  it('handles angle-bracket tags in shell transcripts', () => {
     const parsed = entries([
       '<SITE> demo@host:~/work$ ./service.sh start',
       'starting ...',
@@ -99,7 +99,7 @@ describe('terminal transcript parsing', () => {
       '<SITE> demo@host:~/work$ ./service.sh  check',
       'result',
       '<OTHER> demo@host:~/work/logs$ touch marker',
-    ].join('\n'), createPromptDetector([], mode));
+    ].join('\n'));
     expect(parsed.map(({ prompt, command, output }) => [prompt.language, command, output])).toEqual([
       ['bash', './service.sh start', ['starting ...', '']],
       ['bash', './service.sh  check', ['result']],
@@ -108,17 +108,14 @@ describe('terminal transcript parsing', () => {
     expect(parsed[2]?.prompt.context?.cwd).toBe('~/work/logs');
   });
 
-  it('uses the selected shell for ambiguous prompts and does not search beyond a recognized incompatible prompt', () => {
-    const text = 'custom> workspace$ pwd';
-    expect(entries(text)[0]).toMatchObject({ command: 'workspace$ pwd', prompt: { language: 'powershell' } });
-    expect(entries(text, createPromptDetector([], 'bash'))[0]).toMatchObject({ command: 'pwd', prompt: { language: 'bash' } });
-    expect(parseTerminalTranscript('PS C:\\work> Write-Output $ text', createPromptDetector([], 'bash')))
-      .toEqual({ error: 'missing-prompt' });
+  it('does not switch shell mode for a PowerShell-shaped prompt or split shell redirection in PowerShell mode', () => {
+    expect(entries('PS C:\\work> Write-Output $ text')[0])
+      .toMatchObject({ command: 'Write-Output $ text', prompt: { language: 'bash' } });
     expect(parseTerminalTranscript('demo@host:~$ echo > file', createPromptDetector([], 'powershell')))
       .toEqual({ error: 'missing-prompt' });
   });
 
-  it('matches common Bash, Zsh and PowerShell prompts, preserving literal percent signs in Markdown', () => {
+  it('matches common Bash and Zsh prompts, preserving literal percent signs in Markdown', () => {
     const { patterns, invalid } = compilePromptPatterns(DEFAULT_TERMINAL_PROMPT_PATTERNS.map(({ source }) => source));
     expect(invalid).toEqual([]);
     const transcript = [
@@ -129,7 +126,6 @@ describe('terminal transcript parsing', () => {
       'dev@laptop my folder % echo ready',
       '100% complete',
       'laptop% ls',
-      'PS C:\\work> pwd',
     ].join('\n');
     const parsed = entries(transcript, createPromptDetector(patterns));
     expect(parsed.map(({ prompt, command }) => [prompt.language, prompt.text, command])).toEqual([
@@ -139,7 +135,6 @@ describe('terminal transcript parsing', () => {
       ['bash', 'bash-5.2#', 'whoami'],
       ['zsh', 'dev@laptop my folder %', 'echo ready'],
       ['zsh', 'laptop%', 'ls'],
-      ['powershell', 'PS C:\\work>', 'pwd'],
     ]);
     expect(parsed[4]?.output).toEqual(['100% complete']);
     const { blocks, diagnostics } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
@@ -147,7 +142,7 @@ describe('terminal transcript parsing', () => {
     expect(blocks.filter(({ language }) => language === 'zsh').map(({ terminal }) => terminal?.promptText))
       .toEqual(['dev@laptop my folder %', 'laptop%']);
     const redirected = 'laptop% echo > file';
-    expect(entries(redirected, createPromptDetector(patterns, 'bash'))[0]?.command).toBe('echo > file');
+    expect(entries(redirected, createPromptDetector(patterns, 'shell'))[0]?.command).toBe('echo > file');
     expect(parseTerminalTranscript(redirected, createPromptDetector(patterns, 'powershell')))
       .toEqual({ error: 'missing-prompt' });
   });
@@ -156,7 +151,7 @@ describe('terminal transcript parsing', () => {
     ['demo@host:~$ echo \\\n>   hello\nhello\ndemo@host:~$ pwd', 'echo \\\n  hello', 'bash'],
     ['PS C:\\work> Write-Output `\n>>   hello\nhello\nPS C:\\work\\logs> pwd', 'Write-Output `\n  hello', 'powershell'],
   ])('keeps continuation lines with their commands', (text, command, language) => {
-    const parsed = entries(text);
+    const parsed = entries(text, createPromptDetector([], language === 'powershell' ? 'powershell' : 'shell'));
     expect(parsed[0]).toMatchObject({ command, output: ['hello'], prompt: { language } });
     expect(parsed[1]?.command).toBe('pwd');
   });
@@ -264,7 +259,7 @@ it.each([true, false])('keeps literal prompts on both sides of an SSH command (k
     `${local} ssh node-01`, 'Last login: yesterday',
     `\x1b[32m${remote}\x1b[0m pwd`, '/home/dev',
     `${next} ls`, 'notes.txt',
-  ].join('\n'), createPromptDetector(patterns, 'bash'));
+  ].join('\n'), createPromptDetector(patterns, 'shell'));
   const markdown = formatTerminalTranscript(parsed, keepAnsi);
   expect(markdown).toContain(`prompt-text:"${remote}" prompt-display:hide`);
   const { blocks, diagnostics } = parseCodeBlocks(markdown);

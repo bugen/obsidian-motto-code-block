@@ -6,18 +6,18 @@ import { compilePromptPatterns, createPromptDetector, type TranscriptShellMode }
 import { formatTerminalTranscript, parseTerminalTranscript, splitTerminalTranscript } from './terminal-transcript';
 
 export interface TerminalPasteOptions {
-  mode: TranscriptShellMode;
+  mode?: TranscriptShellMode;
   keepAnsi: boolean;
-  alwaysConfirm?: boolean;
 }
 
 export interface TerminalPasteStart {
   startLine: number;
   keepAnsi: boolean;
+  mode: TranscriptShellMode;
 }
 
 export type ChooseTerminalPasteStart = (
-  lines: readonly string[], keepAnsi: boolean, missingPrompt: boolean,
+  lines: readonly string[], keepAnsi: boolean, mode?: TranscriptShellMode,
 ) => Promise<TerminalPasteStart | undefined>;
 
 function samePosition(a: EditorPosition, b: EditorPosition): boolean {
@@ -27,7 +27,7 @@ function samePosition(a: EditorPosition, b: EditorPosition): boolean {
 export async function pasteTerminalTranscript(
   editor: Editor, readClipboard: () => Promise<string>, isCurrent: () => boolean,
   settings: Pick<MottoSettings, 'terminalPromptPatterns' | 'terminalIgnoredCommandSuffixes'>,
-  { keepAnsi, mode, alwaysConfirm }: TerminalPasteOptions, chooseStart: ChooseTerminalPasteStart,
+  { keepAnsi, mode }: TerminalPasteOptions, chooseStart: ChooseTerminalPasteStart,
 ): Promise<void> {
   const from = editor.getCursor('from');
   const to = editor.getCursor('to');
@@ -56,18 +56,19 @@ export async function pasteTerminalTranscript(
   if (!ensurePasteLocation()) return;
 
   const lines = splitTerminalTranscript(text);
-  const detect = createPromptDetector(patterns, mode);
-  const missingPrompt = !detect(ansiText(lines[0] ?? ''), undefined);
   let startLine = 0;
-  if (alwaysConfirm || missingPrompt) {
-    const choice = await chooseStart(lines, keepAnsi, missingPrompt);
+  if (mode === undefined || !createPromptDetector(patterns, mode)(ansiText(lines[0] ?? ''), undefined)) {
+    const choice = await chooseStart(lines, keepAnsi, mode);
     if (!choice || !ensurePasteLocation()) return;
     ({ startLine, keepAnsi } = choice);
+    mode ??= choice.mode;
   }
-  const parsed = parseTerminalTranscript(startLine === 0 ? lines : lines.slice(startLine), detect, ignoredSuffixes);
+  const parsed = parseTerminalTranscript(
+    startLine === 0 ? lines : lines.slice(startLine), createPromptDetector(patterns, mode), ignoredSuffixes,
+  );
   if ('error' in parsed) {
     const messages = {
-      'missing-prompt': `Line ${startLine + 1} must start with ${mode === 'auto' ? 'a terminal' : mode === 'bash' ? 'a Bash' : 'a PowerShell'} prompt.`,
+      'missing-prompt': `Line ${startLine + 1} must start with ${mode === 'powershell' ? 'a PowerShell' : 'a shell'} prompt.`,
       'missing-command': 'No commands were found in the copied transcript.',
       'output-before-command': 'The copied transcript contains output before the first command.',
       'all-commands-ignored': 'All copied commands match an ignored command suffix.',

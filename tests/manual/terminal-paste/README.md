@@ -27,7 +27,7 @@ cd /tmp
 pwd
 ```
 
-In Obsidian, run **Paste terminal output (strip ANSI)**. To try **Paste terminal output (keep ANSI)**, [copy the transcript with ANSI sequences](../../../README.md#to-keep-terminal-colors).
+In Obsidian, run **Paste Shell terminal output (strip ANSI)**. To try **Paste Shell terminal output (keep ANSI)**, [copy the transcript with ANSI sequences](../../../README.md#to-keep-terminal-colors).
 
 Use the stock prompts to test what happens when prompt detection doesn't recognize a theme. For a zsh prompt that matches the built-in pattern, run `PROMPT='%n@%m %~ %% '` before recording. Use Bash as a baseline for automatic detection. Fish is included to test its transcript format; the paste feature does not currently identify `fish` as an output language.
 
@@ -74,4 +74,4 @@ With the container still running, you can also capture directly from a second ho
 docker exec CONTAINER_ID tmux capture-pane -p -e -J -S - -t %0 > transcript.log
 ```
 
-[Copy the host file to the clipboard](../../../README.md#method-2-capture-ansi-output-with-command-line-tools) and run **Paste terminal output (keep ANSI)** in Obsidian.
+[Copy the host file to the clipboard](../../../README.md#method-2-capture-ansi-output-with-command-line-tools) and run **Paste Shell terminal output (keep ANSI)** in Obsidian.

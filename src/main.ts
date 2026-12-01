@@ -16,7 +16,10 @@ const noteFoldCommands: Record<NoteFoldAction, string> = {
   'reset-folds': 'Reset block folding and output visibility',
 };
 
-const terminalPasteShells = { auto: '', bash: 'Bash ', powershell: 'PowerShell ' } as const;
+const terminalPasteShells = [
+  { mode: 'shell', id: 'bash', label: 'Shell' },
+  { mode: 'powershell', id: 'powershell', label: 'PowerShell' },
+] as const;
 
 export default class MottoCodeBlockPlugin extends Plugin {
   override settings: MottoSettings = parseSettings(null);
@@ -111,9 +114,9 @@ export default class MottoCodeBlockPlugin extends Plugin {
       pasteEnabled = false;
       pasteModal?.close();
     });
-    const chooseStart: ChooseTerminalPasteStart = (lines, keepAnsi, missingPrompt) => new Promise((resolve) => {
+    const chooseStart: ChooseTerminalPasteStart = (lines, keepAnsi, mode) => new Promise((resolve) => {
       pasteModal?.close();
-      const modal = new TerminalPasteModal(this.app, lines, keepAnsi, missingPrompt, (choice) => {
+      const modal = new TerminalPasteModal(this.app, lines, keepAnsi, mode, (choice) => {
         if (pasteModal === modal) pasteModal = undefined;
         resolve(choice);
       });
@@ -140,17 +143,17 @@ export default class MottoCodeBlockPlugin extends Plugin {
         },
       });
     };
-    for (const mode of ['auto', 'bash', 'powershell'] as const) {
+    for (const { mode, id, label } of terminalPasteShells) {
       for (const ansi of ['keep', 'strip'] as const) {
         addTerminalPaste(
-          `paste-${mode === 'auto' ? '' : `${mode}-`}terminal-output-${ansi}-ansi`,
-          `Paste ${terminalPasteShells[mode]}terminal output (${ansi} ANSI)`,
+          `paste-${id}-terminal-output-${ansi}-ansi`,
+          `Paste ${label} terminal output (${ansi} ANSI)`,
           { mode, keepAnsi: ansi === 'keep' },
         );
       }
     }
     addTerminalPaste('paste-terminal-output-choose-start-line', 'Paste terminal output (interactive)',
-      { mode: 'auto', keepAnsi: true, alwaysConfirm: true });
+      { keepAnsi: true });
     this.addSettingTab(new MottoSettingsTab(this.app, this));
   }
 

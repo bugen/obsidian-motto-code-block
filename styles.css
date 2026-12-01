@@ -1083,13 +1083,20 @@ body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
 .motto-terminal-paste-header { margin-block-end: var(--size-4-2, 8px); }
 .motto-terminal-paste-footer { margin-block-start: var(--size-4-4, 16px); }
 
+.motto-terminal-paste-options,
 .motto-terminal-paste-ansi,
 .motto-terminal-paste-actions {
   display: flex;
   align-items: center;
   gap: var(--size-4-2, 8px);
+}
+
+.motto-terminal-paste-options,
+.motto-terminal-paste-actions {
   margin-inline-start: auto;
 }
+
+.motto-terminal-paste-options { flex-wrap: wrap; }
 
 .motto-terminal-paste-ansi > span { cursor: pointer; }
 .motto-terminal-paste-ansi > span > :nth-child(1) { color: var(--color-red); }

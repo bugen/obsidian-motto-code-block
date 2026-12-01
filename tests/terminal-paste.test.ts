@@ -46,11 +46,11 @@ async function fixture(settings: Record<string, unknown> = {}) {
     return commands.find((command) => command.name === name)!.editorCheckCallback!(checking, editor, context);
   };
   return {
-    editor, getMode,
+    editor, getMode, commands,
     chooseStart(checking = false) { return triggerCommand('Paste terminal output (interactive)', checking); },
-    trigger(keepAnsi: boolean, checking = false, shell: TranscriptShellMode = 'auto') {
-      const label = { auto: '', bash: 'Bash ', powershell: 'PowerShell ' }[shell];
-      const name = `Paste ${label}terminal output (${keepAnsi ? 'keep' : 'strip'} ANSI)`;
+    trigger(keepAnsi: boolean, checking = false, mode: TranscriptShellMode = 'shell') {
+      const label = mode === 'shell' ? 'Shell' : 'PowerShell';
+      const name = `Paste ${label} terminal output (${keepAnsi ? 'keep' : 'strip'} ANSI)`;
       return triggerCommand(name, checking);
     },
     move() { pos = { line: 2, ch: 0 }; },
@@ -71,6 +71,7 @@ async function openPicker() {
     contentEl, rows, selectLine, button,
     paste: button('Paste from selected line'),
     toggle: contentEl.querySelector<HTMLInputElement>('input[aria-label="ANSI"]')!,
+    mode: contentEl.querySelector<HTMLSelectElement>('select[aria-label="Shell type"]'),
     close: () => modal.close(),
   };
 }
@@ -96,16 +97,19 @@ it.each([true, false])('registers editor-only paste and inserts one adjacent Mar
 });
 
 it.each([
-  ['bash', true], ['bash', false], ['powershell', true], ['powershell', false],
-] as const)('inserts %s fences in explicit shell mode (keep ANSI=%s)', async (shell, keep) => {
+  ['shell', true], ['shell', false], ['powershell', true], ['powershell', false],
+] as const)('uses the dedicated %s command for an ambiguous prompt (keep ANSI=%s)', async (mode, keep) => {
   const { editor, trigger } = await fixture();
-  const prompt = shell === 'bash' ? '<SITE> demo@host:~/work$' : 'PS C:\\work>';
+  const prompt = 'tester@host ~/work>';
   vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue(`${prompt} pwd\n\x1b[32mresult\x1b[0m\n${prompt} ls`);
-  expect(trigger(keep, false, shell)).toBe(true);
+  expect(trigger(keep, false, mode)).toBe(true);
+  const language = mode === 'shell' ? 'bash' : 'powershell';
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledOnce();
     const markdown = editor.replaceSelection.mock.calls[0]?.[0];
-    expect(markdown).toContain(`\`\`\`${shell} cmd`);
+    expect(markdown?.match(/^```(?:bash|powershell) cmd/gm)).toEqual([
+      `\`\`\`${language} cmd`, `\`\`\`${language} cmd`,
+    ]);
     expect(markdown).toContain(keep ? '```ansi\n\\x1B[32mresult\\x1B[0m\n```' : '```plaintext\nresult\n```');
     expect(markdown).toContain('\nls\n```');
   });
@@ -142,7 +146,7 @@ it('skips the script header and uses the selected line and ANSI toggle after loa
   );
   trigger(false);
   const picker = await openPicker();
-  expect(picker.contentEl.textContent).toContain("The first line doesn't start with a terminal prompt.");
+  expect(picker.contentEl.textContent).toContain("The first line doesn't start with a shell prompt.");
   expect(picker.rows()).toHaveLength(30);
   expect(picker.toggle.checked).toBe(false);
   expect(picker.paste.disabled).toBe(true);
@@ -164,9 +168,20 @@ it('skips the script header and uses the selected line and ANSI toggle after loa
   });
 });
 
-it('always shows the picker for the new command and starts with ANSI enabled', async () => {
+it('registers only dedicated and interactive terminal paste commands', async () => {
+  const { commands } = await fixture();
+  expect(commands.filter(({ id }) => id.startsWith('paste-')).map(({ name }) => name).sort()).toEqual([
+    'Paste PowerShell terminal output (keep ANSI)',
+    'Paste PowerShell terminal output (strip ANSI)',
+    'Paste Shell terminal output (keep ANSI)',
+    'Paste Shell terminal output (strip ANSI)',
+    'Paste terminal output (interactive)',
+  ]);
+});
+
+it.each(['shell', 'powershell'] as const)('uses the %s choice in the interactive picker', async (mode) => {
   const { editor, chooseStart, getMode } = await fixture();
-  const read = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('$ pwd\n\x1b[32mresult\x1b[0m');
+  const read = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('work> pwd\n\x1b[32mresult\x1b[0m');
   getMode.mockReturnValue('preview');
   expect(chooseStart(true)).toBe(false);
   getMode.mockReturnValue('source');
@@ -175,15 +190,33 @@ it('always shows the picker for the new command and starts with ANSI enabled', a
   expect(chooseStart()).toBe(true);
   const picker = await openPicker();
   expect(picker.toggle.checked).toBe(true);
+  expect(picker.mode?.value).toBe('shell');
   expect(picker.paste.disabled).toBe(true);
   expect(editor.replaceSelection).not.toHaveBeenCalled();
   picker.toggle.click();
   expect(picker.contentEl.querySelector('.motto-terminal-paste-lines')?.classList.contains('is-ansi')).toBe(false);
+  picker.mode!.value = mode;
   picker.selectLine(1);
+  picker.paste.click();
+  const language = mode === 'shell' ? 'bash' : 'powershell';
+  await vi.waitFor(() => {
+    expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
+      `\n\`\`\`${language} cmd prompt-text:"work>" prompt-display:hide\npwd\n\`\`\`\n\`\`\`plaintext\nresult\n\`\`\`\n\n`,
+    );
+  });
+});
+
+it('keeps PowerShell mode when the dedicated command needs a start line', async () => {
+  const { editor, trigger } = await fixture();
+  vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('Transcript started\nwork> pwd');
+  trigger(false, false, 'powershell');
+  const picker = await openPicker();
+  expect(picker.mode).toBeNull();
+  picker.selectLine(2);
   picker.paste.click();
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      '\n```bash cmd\npwd\n```\n```plaintext\nresult\n```\n\n',
+      '\n```powershell cmd prompt-text:"work>" prompt-display:hide\npwd\n```\n\n',
     );
   });
 });
@@ -217,7 +250,7 @@ it('rejects a selected line without a prompt even when a later line has one', as
   const picker = await openPicker();
   picker.selectLine(2);
   picker.paste.click();
-  await vi.waitFor(() => { expect(Notice.messages[0]).toContain('Line 2 must start with a terminal prompt.'); });
+  await vi.waitFor(() => { expect(Notice.messages[0]).toContain('Line 2 must start with a shell prompt.'); });
   expect(Modal.active).toBeUndefined();
   expect(editor.replaceSelection).not.toHaveBeenCalled();
 });
