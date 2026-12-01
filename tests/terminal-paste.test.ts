@@ -61,7 +61,7 @@ async function fixture(settings: Record<string, unknown> = {}) {
 async function openSessionEditor() {
   return vi.waitFor(() => {
     const modal = Modal.active;
-    expect(modal?.titleEl.textContent).toBe('Edit terminal session');
+    expect(modal?.titleEl.textContent).toBe('Edit session boundaries');
     const content = modal!.contentEl;
     return {
       content,

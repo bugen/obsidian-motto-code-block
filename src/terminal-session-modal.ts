@@ -2,6 +2,7 @@ import { Component, MarkdownRenderer, Modal, setIcon, setTooltip, type App } fro
 import { ansiText, createAnsiRenderer } from './ansi';
 import { parseCodeBlocks } from './codeblock';
 import { ReadingHeaders } from './reading';
+import { EDIT_SESSION_BOUNDARIES_LABEL } from './session-menu';
 import type { MottoSettings } from './settings';
 import { changeSessionRange, formatTerminalSession, makeSessionPromptFinder, sessionChanged,
   sessionError, sessionRangeEnd, type TerminalRange, type TerminalSession, type TerminalSessionOrigin } from './terminal-session';
@@ -34,7 +35,7 @@ export class TerminalSessionModal extends Modal {
   }
 
   override onOpen(): void {
-    this.setTitle('Edit terminal session');
+    this.setTitle(EDIT_SESSION_BOUNDARIES_LABEL);
     this.modalEl.classList.add('motto-terminal-session-modal');
     const tabs = this.contentEl.createDiv();
     tabs.className = 'motto-session-tabs';
@@ -300,10 +301,10 @@ export class TerminalSessionModal extends Modal {
         },
       }, markdown);
     } catch (error) {
-      console.error('[Motto Code Block] Could not render the terminal session preview.', error);
+      console.error('[Motto Code Block] Could not render the session preview.', error);
       if (this.previewComponent === component) {
         this.clearPreview();
-        parent.textContent = 'Could not render the terminal session preview.';
+        parent.textContent = 'Could not render the session preview.';
       }
     }
   }

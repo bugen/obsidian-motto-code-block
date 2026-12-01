@@ -52,6 +52,19 @@ function chooseSession(view: EditorView, title: string): void {
   Menu.active!.choose(title);
 }
 
+it.each([true, false])('separates boundary editing from copying when available (editable=%s)', (editable) => {
+  const doc = '```sh cmd\npwd\n```\n```sh cmd\nls\n```';
+  const edit = editable ? vi.fn<EditTerminalSession>().mockResolvedValue(undefined) : undefined;
+  const { view } = fixture(true, doc, DEFAULT_SETTINGS, edit);
+  view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+  const { items, separatorPositions } = Menu.active!;
+  const copy = items.findIndex(({ title }) => title === 'Copy all commands');
+  const boundary = items.findIndex(({ title }) => title === 'Edit session boundaries');
+  expect(copy).toBeGreaterThan(0);
+  expect(separatorPositions.filter((position) => position === copy)).toHaveLength(1);
+  expect(boundary).toBe(editable ? copy - 1 : -1);
+});
+
 it.each([false, true])('edits only the Live Preview session, refusing a stale source (stale=%s)', async (stale) => {
   const doc = 'Before\n\n```sh cmd\npwd\n```\n```ansi\n/work\n```\n```sh cmd\nls\n```\n\nAfter';
   let apply: (markdown: string) => void = () => { throw new Error('Editor did not open.'); };
@@ -65,7 +78,7 @@ it.each([false, true])('edits only the Live Preview session, refusing a stale so
   await Promise.resolve();
   expect(view.state.doc.toString()).toBe(stale ? `${doc} changed`
     : 'Before\n\n```sh cmd multiline\npwd\n/work\n```\n```sh cmd\nls\n```\n\nAfter');
-  expect(Notice.messages).toEqual(stale ? [expect.stringContaining('terminal session has changed')] : []);
+  expect(Notice.messages).toEqual(stale ? [expect.stringContaining('This session has changed')] : []);
 });
 
 describe('pasting into ANSI fences', () => {

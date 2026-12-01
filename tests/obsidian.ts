@@ -108,6 +108,7 @@ class MenuItem {
 export class Menu {
   static active: Menu | undefined;
   readonly items: MenuItem[] = [];
+  readonly separatorPositions: number[] = [];
   position: { x: number; y: number; width?: number; left?: boolean; overlap?: boolean } | undefined;
   private didHide?: () => void;
 
@@ -118,7 +119,7 @@ export class Menu {
     this.items.push(item);
     return this;
   }
-  addSeparator(): this { return this; }
+  addSeparator(): this { this.separatorPositions.push(this.items.length); return this; }
   onHide(callback: () => void): void { this.didHide = callback; }
   showAtPosition(position: Menu['position']): this {
     this.position = position;

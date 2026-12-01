@@ -4,6 +4,7 @@ import type { CodeBlock } from './codeblock';
 
 export type SessionOutputAction = 'open-outputs' | 'close-outputs' | 'reset-outputs';
 export type SessionPromptMode = 'hide' | 'inline' | 'header';
+export const EDIT_SESSION_BOUNDARIES_LABEL = 'Edit session boundaries';
 
 export function withSessionPrompt(block: CodeBlock, mode?: SessionPromptMode): CodeBlock {
   if (!mode || !block.terminal) return block;
@@ -41,7 +42,8 @@ export class SessionMenu {
     const button = this.button = createEl(document, 'button');
     button.className = 'motto-command-button motto-session-menu';
     button.type = 'button';
-    button.setAttribute('aria-label', 'Terminal session actions');
+    const label = 'Session actions';
+    button.setAttribute('aria-label', label);
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
     const icon = button.createSvg('svg');
@@ -54,7 +56,7 @@ export class SessionMenu {
     lines.setAttribute('stroke', 'currentColor');
     lines.setAttribute('stroke-width', '2.1');
     lines.setAttribute('stroke-linecap', 'round');
-    setTooltip(button, 'Terminal session actions');
+    setTooltip(button, label);
     this.resize = new ResizeObserver(() => this.placeButton());
     let closeOnClick = false;
     button.addEventListener('pointerdown', (event) => {
@@ -153,8 +155,11 @@ export class SessionMenu {
     }
     menu.addSeparator();
     const edit = actions.editBoundaries?.bind(actions);
-    if (edit) menu.addItem((item) => item.setTitle('Edit session boundaries').setIcon('pencil')
-      .onClick(() => { menu.hide(); edit(); }));
+    if (edit) {
+      menu.addItem((item) => item.setTitle(EDIT_SESSION_BOUNDARIES_LABEL).setIcon('pencil')
+        .onClick(() => { menu.hide(); edit(); }));
+      menu.addSeparator();
+    }
     menu.addItem((item) => item.setTitle('Copy all commands').setIcon('copy').setDisabled(!actions.hasCommands)
       .onClick(run(() => actions.copyCommands())));
     const document = this.button.ownerDocument;

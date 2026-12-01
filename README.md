@@ -11,7 +11,7 @@ Motto Code Block enhances the look of code blocks in Obsidian and displays termi
 
 https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01
 
-[Watch the terminal output paste demo (MP4, 1 MB)](./screenshots/terminal_output_paste_demo.mp4)
+[Watch the terminal output paste demo (MP4, 1 MB)](https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01)
 
 ## Features
 
@@ -140,6 +140,20 @@ Start each command on a new line in the same Command Block. A trailing backslash
 
 Only the last command (`sudo lvs` in this example) can have paired output. To give commands separate outputs, use a [Session of Command Blocks](#session-of-command-blocks).
 
+### Multiline commands
+
+To treat every line in a block as part of one command, add `multiline` to the opening fence. This is useful for shell loops and heredocs that span multiple lines without trailing backslashes.
+
+````markdown
+```sh cmd multiline
+for item in apple banana; do
+  echo "$item"
+done
+```
+````
+
+When [Terminal output paste](#terminal-output-paste) detects a multiline command, it adds `multiline` automatically. Recognized continuation prompts such as `> ` and `heredoc> ` stay in the Markdown source but are omitted when the command is displayed or copied.
+
 ## Session of Command Blocks
 
 ````markdown
@@ -186,6 +200,15 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 1. Copy the terminal transcript.
 2. In Live Preview or Source mode, place the cursor outside existing code blocks.
 3. In the command palette, choose **Paste Shell terminal output** or **Paste PowerShell terminal output**, and pick the **keep ANSI** or **strip ANSI** variant. To choose the shell type, start line, and ANSI handling in a preview, use **Paste terminal output (interactive)**.
+
+### Correct the paste result
+
+![Edit session boundaries](./screenshots/edit_session_boundaries.png)
+
+With **Paste terminal output (interactive)**, select a start line and click **Continue to session editor**. The **Edit session boundaries** dialog opens on **Preview**. If the automatic split is wrong, switch to **Edit** to adjust where commands and output begin or where a prompt ends. Check the result in **Preview**, then click **Apply** to insert it.
+
+To correct an already pasted session, choose **Edit session boundaries** from the [session menu](#session-menu) in Live Preview.
+
 
 ### To keep terminal colors
 
@@ -258,6 +281,7 @@ Use these options with a language listed in **Command languages**.
 | Option | Effect |
 | --- | --- |
 | `cmd` or `command` | Render the code block as a Command Block, even without prompt metadata or paired output. |
+| `multiline` | Treat the entire Command Block as one command. |
 | `prompt:"user@host:~/project"` | Set the user, host, and working directory together. `user` and `user@host` also work. |
 | `user:me`, `host:server`, `cwd:~/project` | Set prompt fields individually. `directory`, `dir`, `wd`, and `pwd` are aliases for `cwd`. If any individual field is set, `prompt` is ignored. |
 | `prompt-text:"user@host:~$"` | Use the literal prompt instead of reconstructing it. End it with `$`, `#`, `%`, or `>`. |

@@ -1082,7 +1082,7 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       const current = sessionMembers(view.state.field(field).blocks, from);
       if (view.state.doc !== snapshot || current.length !== members.length ||
         members.some((block, index) => block.from !== current[index]?.from)) {
-        new Notice('Motto Code Block: This terminal session has changed. Reopen its menu and try again.');
+        new Notice('Motto Code Block: This session has changed. Reopen its menu and try again.');
         return;
       }
       action();
@@ -1098,7 +1098,7 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
         const info = range && snapshot.sliceString(range.from, range.to);
         const updated = info === undefined ? undefined : updatePromptDisplayInfo(info, mode);
         if (!range || updated === undefined) {
-          new Notice('Motto Code Block: Could not update the terminal session. Check its opening fences.');
+          new Notice('Motto Code Block: Could not update the session. Check its opening fences.');
           return;
         }
         if (updated !== info) changes.push({ ...range, insert: updated });
@@ -1113,14 +1113,14 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       const source = snapshot.toString();
       const editable = sessionForNote(source, members);
       if (!editable) {
-        new Notice('Motto Code Block: Only closed, top-level terminal session fences can be edited.');
+        new Notice('Motto Code Block: Only sessions with closed, top-level code fences can be edited.');
         return;
       }
       void editSession(editable.session, path, 'note').then((markdown) => {
         if (markdown === undefined) return;
         if (!views.has(view) || !view.state.field(field).livePreview || view.state.readOnly ||
             view.state.field(editorInfoField, false)?.file !== file || (file && file.path !== path)) {
-          new Notice('Motto Code Block: This terminal session is no longer editable.');
+          new Notice('Motto Code Block: This session is no longer editable.');
           return;
         }
         run(() => {
