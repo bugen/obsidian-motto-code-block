@@ -336,7 +336,7 @@ describe('command blocks', () => {
     ['\nfirst\n\nsecond\n\n', ['first', 'second']],
     [' \n\n', []],
   ])('splits commands and preserves continuations in %j', (text, expected) => {
-    expect(splitCommands(text, 'bash').map(({ from, to }) => text.slice(from, to))).toEqual(expected);
+    expect(splitCommands(text, 'bash', true).map(({ from, to }) => text.slice(from, to))).toEqual(expected);
   });
 
   it.each([
@@ -346,13 +346,14 @@ describe('command blocks', () => {
     ['sh', '', 'echo \\\n  indented', 'echo \\\n  indented'],
     ['powershell', '', 'Write-Output `\n>>   hello', 'Write-Output `\n  hello'],
   ])('keeps multiline source intact and removes only continuation prefixes when copying (%s)', (language, info, raw, expected) => {
-    const [block] = parseCodeBlocks(`\`\`\`${language} cmd multiline${info}\n${raw}\n\`\`\``).blocks;
+    const [block] = parseCodeBlocks(`\`\`\`${language} cmd${info}\n${raw}\n\`\`\``).blocks;
     expect(block!.text).toBe(raw);
-    const commands = splitCommands(block!.text, language, block!.terminal?.multiline);
+    const commands = splitCommands(block!.text, language, block!.terminal?.multi);
     expect(commands).toHaveLength(1);
     expect(commandCopyText(block!, commands[0])).toBe(expected);
-    const [legacy] = parseCodeBlocks(`\`\`\`${language} cmd${info}\n${raw}\n\`\`\``).blocks;
-    expect(commandCopyText(legacy!)).toBe(raw);
+    const [multi] = parseCodeBlocks(`\`\`\`${language} cmd multi${info}\n${raw}\n\`\`\``).blocks;
+    expect(multi?.terminal?.multi).toBe(true);
+    expect(commandCopyText(multi!)).toBe(raw);
   });
 
   it.each([
@@ -361,7 +362,7 @@ describe('command blocks', () => {
     ['Get-ChildItem ` \nGet-Location', ['Get-ChildItem ` ', 'Get-Location']],
     ['Set-Location C:\\\nGet-Location', ['Set-Location C:\\', 'Get-Location']],
   ])('splits PowerShell commands in %j', (text, expected) => {
-    expect(splitCommands(text, 'powershell').map(({ from, to }) => text.slice(from, to))).toEqual(expected);
+    expect(splitCommands(text, 'powershell', true).map(({ from, to }) => text.slice(from, to))).toEqual(expected);
   });
 });
 

@@ -118,7 +118,7 @@ Use `prompt` (short form `pmt`) to display a prompt exactly as written, such as 
 ### Multiple commands in a command block
 
 ````markdown
-```bash cmd title:"Create logical volumes" user:bugen host:server cwd:/home/bugen expand
+```bash cmd multi title:"Create logical volumes" user:bugen host:server cwd:/home/bugen expand
 sudo pvcreate /dev/sda3
 sudo vgcreate vg01 /dev/sda3
 sudo lvcreate -L 100G -n myvol01 vg01
@@ -134,23 +134,23 @@ sudo lvs
 
 ![Command Block with multiple commands](./screenshots/command_block_lvs.png)
 
-Start each command on a new line in the same Command Block. A trailing backslash (or a backtick in PowerShell) continues the command on the next line. Each command gets its own prompt and copy button.
+Add `multi` to the opening fence and start each command on a new line. A trailing backslash (or a backtick in PowerShell) continues the command on the next line. Each command gets its own prompt and copy button. Add `multi` to older blocks that relied on automatic splitting.
 
 Only the last command (`sudo lvs` in this example) can have paired output. To give commands separate outputs, use a [Session of Command Blocks](#session-of-command-blocks).
 
 ### Multiline commands
 
-To treat every line in a block as part of one command, add `multiline` to the opening fence. This is useful for shell loops and heredocs that span multiple lines without trailing backslashes.
+A Command Block treats its entire body as one command unless you add `multi`. Shell loops and heredocs need no special option.
 
 ````markdown
-```sh cmd multiline
+```sh cmd
 for item in apple banana; do
   echo "$item"
 done
 ```
 ````
 
-When [Terminal output paste](#terminal-output-paste) detects a multiline command, it adds `multiline` automatically. Recognized continuation prompts such as `> ` and `heredoc> ` stay in the Markdown source but are omitted when the command is displayed or copied.
+[Terminal output paste](#terminal-output-paste) keeps each detected multiline command in one block. Recognized continuation prompts such as `> ` and `heredoc> ` stay in the Markdown source but are omitted when the command is displayed or copied.
 
 ## Session of Command Blocks
 
@@ -293,7 +293,7 @@ Use these options with a language listed in **Command languages**.
 | Option | Effect |
 | --- | --- |
 | `cmd` or `command` | Render the code block as a Command Block, even without prompt metadata or paired output. |
-| `multiline` | Treat the entire Command Block as one command. |
+| `multi` | Split the Command Block into separate commands. Without it, the block is one command. |
 | `prompt:"user@host:~/project$"` or `pmt:user@host:~/project$` | Use a literal prompt. Include the final `$`, `#`, `%`, or `>`, but omit the space before the command when typing it by hand. |
 | `user:me`, `host:server`, `cwd:~/project` | Set metadata explicitly. Without `prompt`, these fields build the displayed prompt. `directory`, `dir`, `wd`, and `pwd` are aliases for `cwd`. |
 | `prompt-display:inline` | Show the prompt alongside the command. |

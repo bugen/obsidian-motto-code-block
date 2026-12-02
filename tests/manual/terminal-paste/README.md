@@ -35,13 +35,13 @@ For a custom prompt such as `[demo@host ~/work]$`, add `^\[(?<user>[\w.-]+)@(?<h
 
 In Fish, run `for x in (seq 5); sleep 1; echo $x; end`, press Ctrl+C after two lines of output, and then run `figlet Motto`. Some captures put `^C¶` and the next prompt on the same line. The interrupted command and its output (including `^C`) should be pasted separately from `figlet Motto` and its output.
 
-For a continuation test, run `printf '%s\n' \` in Bash, then type `  hello` on the next line. Paste both lines and the output. The resulting `sh cmd multiline` block should still contain the terminal's `> ` marker and the two typed spaces in Source mode. Reading view and the command copy button should omit the marker but keep the spaces, newline, and backslash. In Live Preview, place the cursor on the continuation line to see the saved marker.
+For a continuation test, run `printf '%s\n' \` in Bash, then type `  hello` on the next line. Paste both lines and the output. The resulting `sh cmd` block should still contain the terminal's `> ` marker and the two typed spaces in Source mode. Reading view and the command copy button should omit the marker but keep the spaces, newline, and backslash. In Live Preview, place the cursor on the continuation line to see the saved marker.
 
-For a Reading view highlighting check, use a `sh cmd multiline` block containing `cat <<'EOL'` followed by `> aaa`, `> bbb`, and `> EOL` on separate lines. The body and terminator should be highlighted as a heredoc even with `expand:2`, which hides the terminator in the preview.
+For a Reading view highlighting check, use a `sh cmd` block containing `cat <<'EOL'` followed by `> aaa`, `> bbb`, and `> EOL` on separate lines. The body and terminator should be highlighted as a heredoc even with `expand:2`, which hides the terminator in the preview.
 
-For the same heredoc pasted from zsh, the `heredoc> ` lines should stay together in one `sh cmd multiline` block, and the lines printed by `cat` should be separate output. Display and copy should omit the `heredoc> ` prefixes.
+For the same heredoc pasted from zsh, the `heredoc> ` lines should stay together in one `sh cmd` block, and the lines printed by `cat` should be separate output. Display and copy should omit the `heredoc> ` prefixes.
 
-For automatic detection without a trailing escape, run a multiline `for` loop in Bash, zsh, or Fish and paste the recorded transcript. The pasted block should have `cmd multiline` and preserve the original continuation prefixes (`> `, `for> `, or prompt-width Fish padding). An ordinary output line ends continuation detection until the next primary prompt. Check **Terminal continuation patterns** in settings to disable a preset or add a custom prefix; the same rules are used for paste, display, and copy. Use interactive paste to correct a boundary if the first output line is mistaken for a continuation.
+For automatic detection without a trailing escape, run a multiline `for` loop in Bash, zsh, or Fish and paste the recorded transcript. The pasted block should have `cmd` without `multi` and preserve the original continuation prefixes (`> `, `for> `, or prompt-width Fish padding). An ordinary output line ends continuation detection until the next primary prompt. Check **Terminal continuation patterns** in settings to disable a preset or add a custom prefix; the same rules are used for paste, display, and copy. Use interactive paste to correct a boundary if the first output line is mistaken for a continuation.
 
 ## Edit session boundaries
 

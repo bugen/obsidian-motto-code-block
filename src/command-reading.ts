@@ -47,7 +47,7 @@ export class ReadingCommandView {
     view.hidden = foldState === 'folded' || pre.hidden;
     pre.before(view);
     const prompt = formatCommandPrompt(block.language, block.terminal);
-    const commands = splitCommands(block.text, block.language, block.terminal?.multiline);
+    const commands = splitCommands(block.text, block.language, block.terminal?.multi);
     const prefixes = commandContinuationPrefixes(block, terminalContinuationMatcher(settings.terminalContinuationPatterns));
     const cutoff = preview === undefined ? block.text.length
       : block.text.split('\n').slice(0, preview).join('\n').length;

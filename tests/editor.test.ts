@@ -74,10 +74,10 @@ it.each([false, true])('edits only the Live Preview session, refusing a stale so
   expect(open.mock.calls[0]?.[0].lines).toEqual(['pwd', '/work', 'ls']);
   expect(open.mock.calls[0]?.[2]).toBe('note');
   if (stale) view.dispatch({ changes: { from: doc.length, insert: ' changed' } });
-  apply('```sh cmd multiline\npwd\n/work\n```\n```sh cmd\nls\n```');
+  apply('```sh cmd\npwd\n/work\n```\n```sh cmd\nls\n```');
   await Promise.resolve();
   expect(view.state.doc.toString()).toBe(stale ? `${doc} changed`
-    : 'Before\n\n```sh cmd multiline\npwd\n/work\n```\n```sh cmd\nls\n```\n\nAfter');
+    : 'Before\n\n```sh cmd\npwd\n/work\n```\n```sh cmd\nls\n```\n\nAfter');
   expect(Notice.messages).toEqual(stale ? [expect.stringContaining('This session has changed')] : []);
 });
 
@@ -762,7 +762,7 @@ describe('live preview headers', () => {
 
   it('hides multiline prompt prefixes in preview but reveals all of them during source editing', () => {
     const raw = 'if true\n>   echo ok\n> fi';
-    const doc = `Intro\n\n\`\`\`sh cmd multiline\n${raw}\n\`\`\``;
+    const doc = `Intro\n\n\`\`\`sh cmd\n${raw}\n\`\`\``;
     const { view } = fixture(true, doc);
     const rows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent);
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
@@ -773,35 +773,78 @@ describe('live preview headers', () => {
     view.dispatch({ selection: { anchor: doc.indexOf('echo') } });
     expect(rows()).toEqual([]);
     expect([...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent))
-      .toEqual(['Intro', '', '```sh cmd multiline', 'if true', '>   echo ok', '> fi', '```']);
+      .toEqual(['Intro', '', '```sh cmd', 'if true', '>   echo ok', '> fi', '```']);
     expect(view.state.doc.toString()).toBe(doc);
   });
 
-  it('edits the entire multi-command fence as source, then restores its preview without changing neighboring blocks', () => {
-    const body = 'pwd\nls\nwhoami';
-    const doc = `Intro\n\n\`\`\`sh cmd expand:1\n${body}\n\`\`\`\n\`\`\`sh cmd\ndate\n\`\`\``;
+  it('keeps prompts and continuation rows in place while editing a multi-command block', () => {
+    const body = 'pwd\nprintf \\\n  "hello"\nwhoami';
+    const doc = `Intro\n\n\`\`\`sh cmd multi\n${body}\n\`\`\`\n\`\`\`sh cmd\ndate\n\`\`\``;
     const { view } = fixture(true, doc);
     const commandRows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent);
-    const sourceRows = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
-    expect(commandRows()).toEqual(['$pwd', '$date']);
-    expect(sourceRows()).not.toContain('whoami');
+    expect(commandRows()).toEqual(['$pwd', '$printf \\', '  "hello"', '$whoami', '$date']);
+    const prompts = () => [...view.contentDOM.querySelectorAll('.motto-command-prompt')];
+    const before = prompts();
+    const from = doc.indexOf('hello');
+    view.dispatch({ selection: { anchor: from } });
+    expect(prompts()[1]).toBe(before[1]);
+    expect(commandRows()).toEqual(['$pwd', '$printf \\', '  "hello"', '$whoami', '$date']);
+    view.dispatch({ changes: { from, to: from + 'hello'.length, insert: 'world' } });
     view.dispatch({ selection: { anchor: doc.indexOf('pwd') } });
-    expect(commandRows()).toEqual(['$date']);
-    expect(sourceRows().slice(2, 7)).toEqual(['```sh cmd expand:1', 'pwd', 'ls', 'whoami', '```']);
+    expect(prompts()[0]).toBe(before[0]);
+    expect(commandRows()).toEqual(['$pwd', '$printf \\', '  "world"', '$whoami', '$date']);
+    expect(view.state.doc.toString()).toBe(doc.replace('hello', 'world'));
+  });
+
+  it('keeps a partial multi-command preview folded until the selection reaches hidden commands', () => {
+    const body = 'pwd\nls\nwhoami';
+    const doc = `Intro\n\n\`\`\`sh cmd multi expand:2\n${body}\n\`\`\``;
+    const { view } = fixture(true, doc);
+    const commandRows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent);
+    const footer = () => view.contentDOM.querySelector('.motto-expand-footer');
+    view.dispatch({ selection: { anchor: doc.indexOf('pwd') } });
+    expect(commandRows()).toEqual(['$pwd', '$ls']);
+    expect(footer()).not.toBeNull();
     const selectAll = new KeyboardEvent('keydown', { key: 'a', ctrlKey: true });
     expect(runScopeHandlers(view, selectAll, 'editor')).toBe(true);
     expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe(body);
-    view.dispatch(view.state.replaceSelection('cd\nls\nwhoami'));
-    expect(commandRows()).toEqual(['$date']);
+    expect(commandRows()).toEqual(['$pwd', '$ls', '$whoami']);
+    expect(footer()).toBeNull();
+  });
+
+  it('shows a prompt at the cursor immediately after inserting an empty command line', () => {
+    const doc = 'Intro\n\n```sh cmd multi\npwd\n```';
+    const { view } = fixture(true, doc);
+    const rows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')];
+    view.dispatch({ selection: { anchor: doc.indexOf('pwd') + 'pwd'.length } });
+    view.dispatch(view.state.replaceSelection('\n'));
+    const draft = view.state.doc.line(5);
+    expect(rows().map((row) => row.textContent)).toEqual(['$pwd', '$']);
+    expect(view.state.selection.main.head).toBe(draft.from);
+    expect(view.posAtDOM(rows()[1]!.querySelector('.motto-command-prompt')!)).toBe(draft.from);
     view.dispatch({ selection: { anchor: 0 } });
-    expect(commandRows()).toEqual(['$cd', '$date']);
-    expect(sourceRows()).not.toContain('whoami');
-    expect(view.state.doc.toString()).toBe(doc.replace('pwd', 'cd'));
+    expect(rows()[1]?.querySelector('.motto-command-prompt')).toBeNull();
+    view.dispatch({ selection: { anchor: draft.from } });
+    view.dispatch(view.state.replaceSelection('ls'));
+    expect(rows().map((row) => row.textContent)).toEqual(['$pwd', '$ls']);
+    expect(view.state.doc.toString()).toBe(doc.replace('pwd', 'pwd\nls'));
+  });
+
+  it('does not insert an extra prompt when the new line continues a command', () => {
+    const doc = 'Intro\n\n```powershell cmd multi\nGet-ChildItem `\n```';
+    const { view } = fixture(true, doc);
+    view.dispatch({ selection: { anchor: view.state.doc.line(4).to } });
+    view.dispatch(view.state.replaceSelection('\n'));
+    expect(view.state.selection.main.head).toBe(view.state.doc.line(5).from);
+    expect(view.contentDOM.querySelectorAll('.motto-command-prompt')).toHaveLength(1);
+    view.dispatch(view.state.replaceSelection('  -Force'));
+    expect([...view.contentDOM.querySelectorAll('.motto-command-line')].map((row) => row.textContent))
+      .toEqual(['>Get-ChildItem `', '  -Force']);
   });
 
   it('refreshes visible continuations and all command copy actions when continuation settings change', () => {
     const body = 'first\nmore>   second';
-    const doc = `Intro\n\n\`\`\`sh cmd multiline title:Demo\n${body}\n\`\`\`\n\`\`\`sh cmd\nnext\n\`\`\``;
+    const doc = `Intro\n\n\`\`\`sh cmd title:Demo\n${body}\n\`\`\`\n\`\`\`sh cmd\nnext\n\`\`\``;
     const settings = { ...DEFAULT_SETTINGS, showHeaderCopyButton: true };
     const { view, updateSettings } = fixture(true, doc, settings);
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
@@ -868,7 +911,7 @@ describe('live preview headers', () => {
     ['sh', 'pwd', 'printf \\\n  "hello"', '#'],
     ['powershell', 'Get-Location', 'Get-ChildItem `\n  -Force', '>'],
   ])('toggles wrapping for a %s command and its continuation without editing or toggling output', (language, first, command, symbol) => {
-    const doc = `Intro\n\n\`\`\`${language} user:root\n${first}\n${command}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
+    const doc = `Intro\n\n\`\`\`${language} multi user:root\n${first}\n${command}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
     const { view, headers } = fixture(true, doc);
     const prompts = () => [...view.dom.querySelectorAll<HTMLButtonElement>('.motto-command-prompt')];
     const lines = () => [...view.dom.querySelectorAll('.motto-command-line')];
@@ -927,7 +970,7 @@ describe('live preview headers', () => {
 
   it('spaces only visible command boundaries and preserves continuations, copies and output focus on refresh', () => {
     const commands = 'printf \\\n  "hello"\npwd\nwhoami';
-    const doc = `Intro\n\n\`\`\`bash cmd\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
+    const doc = `Intro\n\n\`\`\`bash cmd multi\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
     const { view, updateSettings } = fixture(true, doc);
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     expect(view.dom.querySelectorAll('.motto-command-gap')).toHaveLength(2);
@@ -1330,7 +1373,7 @@ describe('live preview headers', () => {
   ])('keeps commands editable and preserves copies and toggle focus with %s', (metadata, contextText) => {
     const commands = 'pwd\nprintf \\\n  "hello"';
     const output = '\x1b[32mUNIQUE OUTPUT\x1b[0m';
-    const doc = `Intro\n\n\`\`\`sh ${metadata}\n${commands}\n\`\`\`\n\`\`\`ansi\n${output}\n\`\`\``;
+    const doc = `Intro\n\n\`\`\`sh multi ${metadata}\n${commands}\n\`\`\`\n\`\`\`ansi\n${output}\n\`\`\``;
     const { view } = fixture(true, doc, { ...DEFAULT_SETTINGS, showHeaderCopyButton: true });
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     expect(view.dom.querySelector('.motto-command-context')?.textContent).toBe(contextText);

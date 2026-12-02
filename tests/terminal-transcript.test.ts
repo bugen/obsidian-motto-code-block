@@ -195,8 +195,8 @@ describe('terminal transcript parsing', () => {
     expect(parsed[0]).toMatchObject({ command, output: ['hello'], prompt: { language } });
     expect(parsed[1]?.command).toBe('pwd');
     const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
-    expect(blocks[0]).toMatchObject({ text: command, terminal: { multiline: true } });
-    expect(blocks[2]?.terminal?.multiline).toBeUndefined();
+    expect(blocks[0]?.text).toBe(command);
+    expect(blocks[0]?.terminal?.multi).toBeUndefined();
   });
 
   it.each([
@@ -212,9 +212,9 @@ describe('terminal transcript parsing', () => {
     const command = ['start', ...raw].join('\n');
     expect(parsed.map((entry) => [entry.command, entry.output])).toEqual([[command, output], ['next', []]]);
     const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
-    expect(blocks[0]).toMatchObject({ text: command, terminal: { multiline: true } });
+    expect(blocks[0]?.text).toBe(command);
+    expect(blocks[0]?.terminal?.multi).toBeUndefined();
     expect(commandCopyText(blocks[0]!)).toBe(`start\n${clean}`);
-    expect(blocks[2]?.terminal?.multiline).toBeUndefined();
   });
 
   it('pastes a Zsh heredoc as one command followed by its output', () => {
@@ -225,7 +225,8 @@ describe('terminal transcript parsing', () => {
     const parsed = entries([`${prompt} ${command}`, ...output, `${prompt} pwd`].join('\n'), createPromptDetector(patterns, 'shell'));
     expect(parsed.map((entry) => [entry.command, entry.output])).toEqual([[command, output], ['pwd', []]]);
     const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
-    expect(blocks[0]).toMatchObject({ text: command, terminal: { multiline: true } });
+    expect(blocks[0]?.text).toBe(command);
+    expect(blocks[0]?.terminal?.multi).toBeUndefined();
     expect(commandCopyText(blocks[0]!)).toBe("cat <<'EOL'\naaa\nbbb\nEOL");
   });
 

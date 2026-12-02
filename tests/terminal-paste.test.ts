@@ -282,7 +282,7 @@ it.each([false, true])('uses the enabled continuation pattern in both paste mode
     session.button('Apply').click();
   } else trigger(false);
   await vi.waitFor(() => expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-    '\n```sh cmd multiline prompt:"$ " prompt-display:hide\nstart\nmore> first\n```\n' +
+    '\n```sh cmd prompt:"$ " prompt-display:hide\nstart\nmore> first\n```\n' +
     '```plaintext\nskip> result\nmore> still output\n```\n```sh cmd prompt:"$ " prompt-display:hide\nnext\n```\n\n',
   ));
 });

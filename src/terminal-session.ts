@@ -189,7 +189,6 @@ export function formatTerminalSession(session: TerminalSession): string {
     const line = ansiText(lines[0]!);
     const prompt = line.slice(0, promptLength);
     let info = original ? withoutTerminalCommandOptions(original.info, changedPrompt, resized) : `${language} cmd`;
-    if (resized && lines.length > 1) info += ' multiline';
     if (changedPrompt && isLiteralPrompt(prompt)) {
       info += terminalPromptOptions(prompt, !original);
     } else if (changedPrompt && promptLength) {

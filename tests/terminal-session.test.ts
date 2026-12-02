@@ -31,16 +31,16 @@ it('detects a prompt on split, conversion, and moved starts but keeps manual cut
 
 it.each(['\n', '\r\n'])('preserves untouched fences and separates a newly exposed neighboring output (%j)', (newline) => {
   const rawOutput = '\x1b[32mfirst\x1b[0m';
-  const untouched = `~~~~bash cmd title:"unchanged" prompt:demo$ prompt-display:inline\npwd\n~~~~\n` +
+  const untouched = `~~~~bash cmd multi title:"unchanged" prompt:demo$ prompt-display:inline\npwd\n~~~~\n` +
     `~~~ansi encoding:raw fold\n${rawOutput}\n~~~`;
-  const remaining = '```sh cmd title:Last\nls\n```\n```plaintext\nlisted\n```';
+  const remaining = '```sh cmd multi title:Last\nls\n```\n```plaintext\nlisted\n```';
   const note = `Before\n\n${untouched}\n${remaining}\n\`\`\`ansi\nunrelated\n\`\`\`\n\nAfter`.replaceAll('\n', newline);
   const { blocks } = parseCodeBlocks(note);
   const editable = sessionForNote(note, blocks.filter(({ terminal }) => terminal?.sessionFrom !== undefined))!;
   expect(editable.session.lines.slice(0, 3)).toEqual(['demo$ pwd', rawOutput, 'ls']);
   changeSessionRange(editable.session, 3, 'delete', () => 0);
   const draft = formatTerminalSession(editable.session);
-  expect(draft).toBe(`${untouched}\n\`\`\`sh cmd title:Last multiline\nls\nlisted\n\`\`\``);
+  expect(draft).toBe(`${untouched}\n\`\`\`sh cmd title:Last\nls\nlisted\n\`\`\``);
   const { from, to } = editable;
   const replacement = noteSessionReplacement(note, from, to, draft, DEFAULT_SETTINGS);
   const updated = note.slice(0, from) + replacement + note.slice(to);

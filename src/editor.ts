@@ -133,8 +133,9 @@ class HeaderWidget extends WidgetType {
       this.block.terminal?.promptText === other.block.terminal?.promptText &&
       (!this.block.terminal?.promptText || this.settings.terminalPromptPatterns === other.settings.terminalPromptPatterns) &&
       this.block.terminal?.promptDisplay === other.block.terminal?.promptDisplay &&
-      this.block.terminal?.multiline === other.block.terminal?.multiline &&
-      (!this.block.terminal?.multiline || this.settings.terminalContinuationPatterns === other.settings.terminalContinuationPatterns) &&
+      this.block.terminal?.multi === other.block.terminal?.multi &&
+      (!this.block.terminal || this.block.terminal.multi || this.block.lineCount <= 1 ||
+        this.settings.terminalContinuationPatterns === other.settings.terminalContinuationPatterns) &&
       Boolean(this.block.terminal) === Boolean(other.block.terminal) && this.remove === other.remove &&
       this.menu === other.menu && (!this.menu || this.block.from === other.block.from) && this.forceHeader === other.forceHeader &&
       hasFoldableHeader(this.block, this.settings) === hasFoldableHeader(other.block, other.settings) &&
@@ -623,8 +624,9 @@ function selectionInsideBlock(block: CodeBlock, state: EditorState, from = block
     (anchor >= from && anchor <= block.to) || (head >= from && head <= block.to));
 }
 
-function editingCommandSource(block: CodeBlock, state: EditorState): boolean {
-  return block.lineCount > 1 && !state.readOnly && selectionInsideBlock(block, state, block.from + 1);
+function editingWholeCommandSource(block: CodeBlock, state: EditorState): boolean {
+  return !block.terminal?.multi && block.lineCount > 1 && !state.readOnly &&
+    selectionInsideBlock(block, state, block.from + 1);
 }
 
 function hidesEditingOutput(block: CodeBlock, state: EditorState, action: SessionOutputAction): boolean {
@@ -680,7 +682,7 @@ function foldedBlocks(
   const folds = new Map<number, FoldState>();
   for (const block of blocks) {
     if (settings.commandBlocks && block.commandFrom !== undefined) continue;
-    if (settings.commandBlocks && block.terminal && editingCommandSource(block, state)) continue;
+    if (settings.commandBlocks && block.terminal && editingWholeCommandSource(block, state)) continue;
     const foldState = resolveFoldState(block, settings, overrides.get(block.from));
     if (foldState === 'expanded') continue;
     if (hiddenBodyContainsSelection(block, settings, state, foldState)) {
@@ -765,8 +767,9 @@ function decorate(
           block: true, widget: new OutputWidget(block.from, output, outputPreview, state.readOnly || output.unclosed ? undefined : remove),
         }).range(output.from, output.to));
       }
-      if (editingCommandSource(block, state)) continue;
-      const commands = splitCommands(block.text, block.language, terminal.multiline);
+      if (editingWholeCommandSource(block, state)) continue;
+      const commands = splitCommands(block.text, block.language, terminal.multi);
+      const bodyLine = block.startLine + 2;
       const prefixes = commandContinuationPrefixes(block, terminalContinuationMatcher(settings.terminalContinuationPatterns));
       const prefixesByLine = new Map(prefixes.map((prefix) => [prefix.line, prefix]));
       const bodyLines = prefixes.length ? block.text.split('\n') : [];
@@ -795,7 +798,7 @@ function decorate(
         }).range(block.from, block.to));
       } else {
         if (canRemoveBlock) {
-          const anchor = firstVisible ? state.doc.line(block.startLine + first.startLine + 2).from : block.from;
+          const anchor = firstVisible ? state.doc.line(bodyLine + first.startLine).from : block.from;
           decorations.push(Decoration.line({ class: 'motto-command-delete-anchor' }).range(anchor));
           decorations.push(Decoration.widget({ widget: new DeleteCommandWidget(block.from, remove), side: -1 }).range(anchor));
         }
@@ -815,7 +818,7 @@ function decorate(
       let command: CommandRange | undefined = commands[0];
       let wrap: boolean | undefined;
       for (let line = 0; line < count; line++) {
-        const { from, to } = state.doc.line(block.startLine + line + 2);
+        const { from, to } = state.doc.line(bodyLine + line);
         if (command && line > command.endLine) {
           command = commands[++commandIndex];
           wrap = undefined;
@@ -834,6 +837,14 @@ function decorate(
         if (prompt.inlineContext) {
           decorations.push(Decoration.widget({
             widget: new PromptRulerWidget(prompt, block.from), side: -2,
+          }).range(from));
+        }
+        if (terminal.multi && !state.readOnly && (!command || command.startLine > line) &&
+          state.selection.ranges.some(({ empty, head }) => empty && head >= from && head <= to)) {
+          decorations.push(Decoration.widget({
+            widget: new CommandWidget(block.from, '', prompt, false, false, false,
+              settings.outputToggleStyles, settings.tapMyHippo),
+            side: -1,
           }).range(from));
         }
         if (wrap === false && from < to) {
@@ -856,7 +867,7 @@ function decorate(
             class: `motto-command-gap motto-command-spacing-${settings.commandSpacing}`,
           }).range(state.doc.line(block.startLine + command.endLine + 2).from));
         }
-        const line = state.doc.line(block.startLine + command.startLine + 2);
+        const line = state.doc.line(bodyLine + command.startLine);
         decorations.push(Decoration.widget({
           widget: new CommandWidget(block.from, commandCopyText(block, command, prefixes), prompt,
             output !== undefined && index === commands.length - 1 && command.endLine < count, open, partialOutput,
@@ -924,8 +935,8 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
         !transaction.effects.some((effect) =>
         effect.is(toggleFold) || effect.is(changeOutput) || effect.is(changeCommandWrap)) &&
           !(transaction.selection && (previous.folds.size > 0 || previous.outputs.size > 0 ||
-            previous.blocks.some((block) => block.language === 'ansi' || (block.terminal && block.lineCount > 1) ||
-              isHippoBlock(block))))) return previous;
+            previous.blocks.some((block) => block.language === 'ansi' ||
+              (block.terminal && (block.terminal.multi || block.lineCount > 1)) || isHippoBlock(block))))) return previous;
       const blocks = reparse ? readBlocks(livePreview, transaction.state.doc.toString()) : previous.blocks;
       const settings = getSettings();
       const byFrom = new Map(blocks.map((block) => [block.from, block]));

@@ -75,8 +75,8 @@ export function continuesCommand(line: string, language: string): boolean {
   return (line.match(suffix)?.[0].length ?? 0) % 2 === 1;
 }
 
-export function splitCommands(text: string, language: string, multiline = false): CommandRange[] {
-  if (multiline) return text.trim()
+export function splitCommands(text: string, language: string, multi = false): CommandRange[] {
+  if (!multi) return text.trim()
     ? [{ from: 0, to: text.length, startLine: 0, endLine: text.split('\n').length - 1 }] : [];
   const commands: CommandRange[] = [];
   let offset = 0;
@@ -105,7 +105,7 @@ export function commandContinuationPrefixes(
 ): {
   line: number; from: number; to: number;
 }[] {
-  if (!terminal?.multiline) return [];
+  if (!terminal || terminal.multi || !text.includes('\n')) return [];
   const padding = continuationPadding(commandPromptPrefix(language, terminal));
   const prefixes: { line: number; from: number; to: number }[] = [];
   let from = 0;
@@ -142,7 +142,7 @@ export function commandCopyText(
 export function sessionCommandCopies(blocks: readonly CommandSource[], match: ContinuationMatcher): string[] {
   return blocks.flatMap((block) => {
     const prefixes = commandContinuationPrefixes(block, match);
-    return splitCommands(block.text, block.language, block.terminal?.multiline)
+    return splitCommands(block.text, block.language, block.terminal?.multi)
       .map((range) => commandCopyText(block, range, prefixes));
   });
 }

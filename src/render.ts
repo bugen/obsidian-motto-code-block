@@ -176,7 +176,7 @@ export function createHeader(
     setIcon(copy, 'copy');
     copy.addEventListener('click', (event) => {
       event.stopPropagation();
-      const text = terminal?.multiline ? commandCopyText(block, undefined, commandContinuationPrefixes(
+      const text = terminal && !terminal.multi ? commandCopyText(block, undefined, commandContinuationPrefixes(
         block, terminalContinuationMatcher(settings.terminalContinuationPatterns),
       )) : block.text;
       void copyCode(document, text);

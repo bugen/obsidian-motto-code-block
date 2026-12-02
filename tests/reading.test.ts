@@ -800,7 +800,7 @@ describe('reading mode headers', () => {
 
   it('shows and copies a multiline command without continuation prompts', async () => {
     const raw = 'if true\n>   echo ok\n> fi';
-    const { renderer, context } = fixture(`\`\`\`sh cmd multiline\n${raw}\n\`\`\``);
+    const { renderer, context } = fixture(`\`\`\`sh cmd\n${raw}\n\`\`\``);
     const shell = block(raw, 'sh');
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     await renderer.process(shell.section, context);
@@ -814,7 +814,7 @@ describe('reading mode headers', () => {
 
   it('uses the active continuation patterns for Reading view and session copy', async () => {
     const raw = 'first\nmore>   second';
-    const { renderer, context, updateSettings } = fixture(`\`\`\`sh cmd multiline\n${raw}\n\`\`\`\n\`\`\`sh cmd\nnext\n\`\`\``);
+    const { renderer, context, updateSettings } = fixture(`\`\`\`sh cmd\n${raw}\n\`\`\`\n\`\`\`sh cmd\nnext\n\`\`\``);
     const shell = block(raw, 'sh');
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     await renderer.process(shell.section, context);
@@ -835,7 +835,7 @@ describe('reading mode headers', () => {
   ])('highlights a heredoc with the %s prefix removed before clipping the visible command (%j)', async (prefix, options, visibleString) => {
     const raw = `cat <<'EOL'\n${prefix} aaa\n${prefix} bbb\n${prefix} EOL`;
     const clean = "cat <<'EOL'\naaa\nbbb\nEOL";
-    const { renderer, context } = fixture(`\`\`\`sh cmd multiline${options}\n${raw}\n\`\`\``);
+    const { renderer, context } = fixture(`\`\`\`sh cmd${options}\n${raw}\n\`\`\``);
     const shell = block(raw, 'sh');
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     const highlightElement = vi.fn((code: HTMLElement) => {
@@ -878,7 +878,7 @@ describe('reading mode headers', () => {
 
   it('updates spacing only between visible commands while preserving continuations, copies and open output', async () => {
     const commands = 'printf \\\n  "hello"\npwd\nwhoami';
-    const source = `\`\`\`bash cmd\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
+    const source = `\`\`\`bash cmd multi\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``;
     const { renderer, context, updateSettings, updateSource } = fixture(source);
     const shell = block(commands, 'bash');
     const ansi = block('/srv', 'ansi');
@@ -1218,7 +1218,7 @@ describe('reading mode headers', () => {
     const commands = 'pwd\nprintf \\\n  "hello"';
     const output = '\x1b[32mUNIQUE OUTPUT\x1b[0m';
     const { renderer, context, children, updateSettings } = fixture(
-      `\`\`\`sh ${metadata}\n${commands}\n\`\`\`\n\`\`\`ansi\n${output}\n\`\`\``,
+      `\`\`\`sh multi ${metadata}\n${commands}\n\`\`\`\n\`\`\`ansi\n${output}\n\`\`\``,
       { ...DEFAULT_SETTINGS, showHeaderCopyButton: true },
     );
     const shell = block(commands, 'sh');
@@ -1271,7 +1271,7 @@ describe('reading mode headers', () => {
     ['powershell', 'Get-Location', 'Get-ChildItem `\n  -Force', '>'],
   ])('toggles wrapping for just the clicked %s command without opening output or changing copied text', async (language, first, command, symbol) => {
     const commands = `${first}\n${command}`;
-    const { renderer, context, updateSettings } = fixture(`\`\`\`${language}\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``);
+    const { renderer, context, updateSettings } = fixture(`\`\`\`${language} multi\n${commands}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``);
     const shell = block(commands, language);
     const ansi = block('/srv', 'ansi');
     await renderer.process(shell.section, context);
@@ -1423,7 +1423,7 @@ describe('reading mode headers', () => {
   });
 
   it('hides paired output during a command partial preview and refreshes native token clones', async () => {
-    const { renderer, context } = fixture('```sh user:root expand:1\npwd\nuname\n```\n```ansi expand\nLinux\n```');
+    const { renderer, context } = fixture('```sh multi user:root expand:1\npwd\nuname\n```\n```ansi expand\nLinux\n```');
     const shell = block('pwd\nuname', 'sh');
     const ansi = block('Linux', 'ansi');
     await renderer.process(shell.section, context);

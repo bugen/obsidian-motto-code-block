@@ -110,8 +110,7 @@ export function terminalFence(info: string, body: string): string {
 export function formatTerminalTranscript(entries: readonly TranscriptEntry[], keepAnsi: boolean): string {
   const fences: string[] = [];
   for (const { prompt, command, output } of entries) {
-    const multiline = command.includes('\n');
-    const info = `${prompt.language} cmd${multiline ? ' multiline' : ''}`;
+    const info = `${prompt.language} cmd`;
     fences.push(terminalFence(info + terminalPromptOptions(prompt.text + prompt.separator), command));
     if (output.length > 0) {
       const body = output.join('\n');
