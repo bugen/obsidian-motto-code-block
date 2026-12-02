@@ -2,7 +2,7 @@
 
 ![Command Block with terminal output](./screenshots/command_block_figlet.png)
 
-Motto Code Block enhances the look of code blocks in Obsidian and displays terminal transcripts in a compact layout with ANSI colors and collapsible output.
+Motto Code Block enhances the look of code blocks in Obsidian and displays terminal transcripts in a compact layout with ANSI colors and collapsible output. Use [Terminal output paste](#terminal-output-paste) to paste copied terminal output as organized, editable Markdown.
 
 ## Key feature demos
 
