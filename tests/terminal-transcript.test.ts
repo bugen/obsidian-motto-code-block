@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { parseCodeBlocks } from '../src/codeblock';
 import { commandCopyText } from '../src/commands';
+import { parseSettings } from '../src/settings';
 import {
-  compilePromptPatterns, createPromptDetector, DEFAULT_TERMINAL_PROMPT_PATTERNS, type PromptDetector,
+  compilePromptPatterns, configuredPromptPatterns, createPromptDetector, DEFAULT_TERMINAL_PROMPT_PATTERNS, type PromptDetector,
 } from '../src/terminal-prompt';
 import { formatTerminalTranscript, parseTerminalTranscript } from '../src/terminal-transcript';
 
@@ -140,13 +141,50 @@ describe('terminal transcript parsing', () => {
     expect(parsed[4]?.output).toEqual(['100% complete']);
     const { blocks, diagnostics } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
     expect(diagnostics).toEqual([]);
-    expect(blocks.filter(({ terminal }) => terminal?.promptText?.endsWith('%'))
+    expect(blocks.filter(({ terminal }) => terminal?.promptText?.endsWith('% '))
       .map(({ language, terminal }) => [language, terminal?.promptText]))
-      .toEqual([['sh', 'dev@laptop my folder %'], ['sh', 'laptop%']]);
+      .toEqual([['sh', 'dev@laptop my folder % '], ['sh', 'laptop% ']]);
     const redirected = 'laptop% echo > file';
     expect(entries(redirected, createPromptDetector(patterns, 'shell'))[0]?.command).toBe('echo > file');
     expect(parseTerminalTranscript(redirected, createPromptDetector(patterns, 'powershell')))
       .toEqual({ error: 'missing-prompt' });
+  });
+
+  it('updates the Bash version preset on reload without treating the version as prompt metadata', () => {
+    const settings = parseSettings({ terminalPromptPatterns: [
+      { id: 'bash-version', source: String.raw`^bash-\d+(?:\.\d+)+[$#](?=[ \t]|$)`, enabled: true },
+    ] });
+    const { patterns } = configuredPromptPatterns(settings.terminalPromptPatterns);
+    const line = '(dev) bash-5.2# whoami';
+    expect(patterns[0]?.exec(line)?.groups?.version).toBe('5.2');
+    const parsed = entries(`$ bash\n${line}`, createPromptDetector(patterns));
+    expect(parsed[1]).toMatchObject({ command: 'whoami', prompt: { text: '(dev) bash-5.2#' } });
+    expect(parsed[1]?.prompt.context).toBeUndefined();
+    const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false), settings);
+    expect(blocks[1]?.terminal?.promptFields).toBeUndefined();
+  });
+
+  it('extracts Fish prompt fields across directory changes, excluding Git and exit status decorations', () => {
+    const ordinary = 'tester@host ~ >';
+    const decorated = 'tester@host ~/my work (main) [SIGINT|2]>';
+    const root = '(chroot:test) root@node /tmp #';
+    const { patterns } = configuredPromptPatterns(DEFAULT_TERMINAL_PROMPT_PATTERNS);
+    const parsed = entries([
+      `${ordinary} cd 'my work'`, `${decorated} pwd`, '/home/tester/my work', `${root} whoami`, 'root',
+    ].join('\n'), createPromptDetector(patterns));
+    const fields = [
+      { user: 'tester', host: 'host', cwd: '~' },
+      { user: 'tester', host: 'host', cwd: '~/my work' },
+      { user: 'root', host: 'node', cwd: '/tmp' },
+    ];
+    expect(parsed.map(({ prompt, command }) => [prompt.text, prompt.marker, prompt.context, command])).toEqual([
+      [ordinary, '>', fields[0], "cd 'my work'"],
+      [decorated, '>', fields[1], 'pwd'],
+      [root, '#', fields[2], 'whoami'],
+    ]);
+    const { blocks } = parseCodeBlocks(formatTerminalTranscript(parsed, false));
+    expect(blocks.filter(({ terminal }) => terminal).map(({ terminal }) =>
+      [terminal?.user, terminal?.host, terminal?.cwd])).toEqual(fields.map(Object.values));
   });
 
   it.each([
@@ -196,6 +234,27 @@ describe('terminal transcript parsing', () => {
     expect(parsed.map(({ command, output }) => [command, output])).toEqual([
       ['pwd', ['', '> output']], ['printf \\\nword', ['result']], ['next', []],
     ]);
+  });
+
+  it.each([['shell', '%'], ['powershell', '>']] as const)('uses the initial bare %s prompt as a reference', (mode, symbol) => {
+    const parsed = entries(`${symbol} pwd\nresult\n${symbol}\tls`, createPromptDetector([], mode));
+    expect(parsed.map(({ prompt, command, output }) => [prompt.text, prompt.separator, command, output])).toEqual([
+      [symbol, ' ', 'pwd', ['result']], [symbol, '\t', 'ls', []],
+    ]);
+  });
+
+  it('uses the matching custom pattern groups and round-trips the same fields in Markdown', () => {
+    const source = String.raw`^lab/(?<cwd>[^|]+)\|(?<host>[\w-]+):(?<user>[\w-]+)%(?=[ \t]|$)`;
+    const { patterns } = compilePromptPatterns([source]);
+    const raw = 'lab/my work|lab:alice%';
+    const parsed = entries(`${raw} pwd\n${raw} ls`, createPromptDetector(patterns));
+    const fields = { user: 'alice', host: 'lab', cwd: 'my work' };
+    expect(parsed.map(({ prompt }) => prompt.context)).toEqual([fields, fields]);
+    const markdown = formatTerminalTranscript(parsed, false);
+    expect(markdown).toContain(`prompt:"${raw} " prompt-display:hide`);
+    expect(markdown).not.toMatch(/\b(?:user|host|cwd):/u);
+    const settings = { terminalPromptPatterns: [{ id: 'custom-1', source, enabled: true }] };
+    expect(parseCodeBlocks(markdown, parseSettings(settings)).blocks[0]?.terminal).toMatchObject(fields);
   });
 
   it('carries trailing SGR from a continuation, but not earlier command styles or cursor controls', () => {
@@ -256,8 +315,8 @@ describe('terminal transcript parsing', () => {
     expect(blocks.filter((block) => block.terminal).map((block) => [
       block.text, block.lineCount, block.terminal?.promptText, block.terminal?.output?.language, block.terminal?.output?.text,
     ])).toEqual([
-      ['qstat', 1, prompt, keepAnsi ? 'ansi' : 'plaintext', 'job-ID  name\n    42  demo'],
-      ['\n', 1, prompt, keepAnsi ? 'ansi' : 'plaintext', keepAnsi ? String.raw`\x1B[32mlogout\x1B[0m` : 'logout'],
+      ['qstat', 1, `${prompt} `, keepAnsi ? 'ansi' : 'plaintext', 'job-ID  name\n    42  demo'],
+      ['\n', 1, `${prompt} `, keepAnsi ? 'ansi' : 'plaintext', keepAnsi ? String.raw`\x1B[32mlogout\x1B[0m` : 'logout'],
     ]);
   });
 
@@ -277,7 +336,7 @@ describe('terminal transcript parsing', () => {
     expect(entries('dev:ABC,D$ pwd\nremote!$ ls', createPromptDetector(patterns)).map((entry) => entry.command))
       .toEqual(['pwd', 'ls']);
     const detect: PromptDetector = (line) => line.startsWith('!')
-      ? { prompt: { text: '!', language: 'sh', marker: '$' }, command: line.slice(1) } : undefined;
+      ? { prompt: { text: '!', separator: '', language: 'sh', marker: '$' }, command: line.slice(1) } : undefined;
     expect(entries('!pwd\n/foo\n!ls', detect).map((entry) => entry.command)).toEqual(['pwd', 'ls']);
   });
 
@@ -323,14 +382,14 @@ it.each([true, false])('keeps literal prompts on both sides of an SSH command (k
     `${next} ls`, 'notes.txt',
   ].join('\n'), createPromptDetector(patterns, 'shell'));
   const markdown = formatTerminalTranscript(parsed, keepAnsi);
-  expect(markdown).toContain(`prompt-text:"${remote}" prompt-display:hide`);
+  expect(markdown).toContain(`prompt:"${remote} " prompt-display:hide`);
   const { blocks, diagnostics } = parseCodeBlocks(markdown);
   expect(diagnostics).toEqual([]);
   expect(blocks.filter((block) => block.terminal).map((block) => [
     block.text, block.terminal?.promptText, block.terminal?.output?.text,
   ])).toEqual([
-    ['ssh node-01', local, 'Last login: yesterday'],
-    ['pwd', remote, '/home/dev'],
-    ['ls', next, 'notes.txt'],
+    ['ssh node-01', `${local} `, 'Last login: yesterday'],
+    ['pwd', `${remote} `, '/home/dev'],
+    ['ls', `${next} `, 'notes.txt'],
   ]);
 });

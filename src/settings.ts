@@ -174,9 +174,12 @@ function parseTerminalPatterns(
       continue;
     }
     const preset = defaults.find(({ id }) => id === pattern.id);
-    const source = key === 'terminalContinuationPatterns' && preset ? preset.source : pattern.source;
+    const source = preset?.source ?? pattern.source;
     patterns.push({ id: pattern.id, source, enabled: pattern.enabled, ...(preset?.name ? { name: preset.name } : {}) });
     seen.add(pattern.id);
+  }
+  if (key === 'terminalPromptPatterns') {
+    patterns.push(...defaults.filter(({ id }) => !seen.has(id)));
   }
   return patterns;
 }

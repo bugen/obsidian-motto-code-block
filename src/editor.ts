@@ -131,6 +131,7 @@ class HeaderWidget extends WidgetType {
       this.block.terminal?.host === other.block.terminal?.host &&
       this.block.terminal?.cwd === other.block.terminal?.cwd &&
       this.block.terminal?.promptText === other.block.terminal?.promptText &&
+      (!this.block.terminal?.promptText || this.settings.terminalPromptPatterns === other.settings.terminalPromptPatterns) &&
       this.block.terminal?.promptDisplay === other.block.terminal?.promptDisplay &&
       this.block.terminal?.multiline === other.block.terminal?.multiline &&
       (!this.block.terminal?.multiline || this.settings.terminalContinuationPatterns === other.settings.terminalContinuationPatterns) &&

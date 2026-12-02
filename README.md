@@ -7,7 +7,7 @@ Motto Code Block enhances the look of code blocks in Obsidian and displays termi
 ## Key feature demos
 
 > [!WARNING]
-> **Experimental:** [Terminal output paste](#terminal-output-paste) is currently reliable only with standard Bash prompts.
+> **Experimental:** [Terminal output paste](#terminal-output-paste) will remain experimental, but it's worth trying if you work in a terminal.
 
 [Watch the terminal output paste demo (MP4, 1 MB)](https://github.com/user-attachments/assets/3338527a-00be-4179-9aea-b5a7fe503f01)
 
@@ -108,7 +108,7 @@ When **Command blocks** is enabled, a code block in a supported shell language (
 - The shell code block sets prompt metadata such as `prompt` or `user`.
 - The shell code block explicitly includes `cmd` or `command`.
 
-Use `user`, `host`, and `cwd` to set the user, host, and working directory individually, or `prompt:"user@host:~/project"` to set them together. See the [code block parameter reference](#code-block-parameter-reference) for all options.
+Use `prompt` (short form `pmt`) to display a prompt exactly as written, such as `pmt:user@host:~/project$`. Without `prompt`, the plugin builds one from `user`, `host`, and `cwd`. See the [code block parameter reference](#code-block-parameter-reference) for all options.
 
 > [!TIP]
 > - Output blocks start closed by default. To show the output from the start, add `expand` to the output block.
@@ -191,7 +191,7 @@ Use the session menu to open or close all outputs, copy all commands, or switch 
 ## Terminal output paste
 
 > [!WARNING]
-> **Experimental:** Terminal output paste is currently reliable only with standard Bash prompts. Other prompts may require extra configuration or may not work correctly yet.
+> **Experimental:** Terminal output paste will remain experimental. Automatic detection isn't always accurate, so you may need to correct the paste result. If you work in a terminal, it's worth trying as a quick way to bring commands and their output into your notes.
 
 [Watch the demo](#key-feature-demos) to see how to paste a terminal transcript into Obsidian and toggle its output.
 
@@ -207,6 +207,20 @@ With **Paste terminal output (interactive)**, select a start line and click **Co
 
 To correct an already pasted session, choose **Edit session boundaries** from the [session menu](#session-menu) in Live Preview.
 
+### Tune automatic prompt detection
+
+> [!NOTE]
+> Automatic detection currently supports only single-line prompts.
+
+Use the **Terminal prompt patterns** setting to detect prompts during paste and extract fields for color coding. For example, to recognize `alice@devbox [~/my project]$`, add this pattern:
+
+```regex
+^(?<user>[\w.-]+)@(?<host>[\w.-]+) \[(?<cwd>[^\]\r\n]+)\]\$(?=[ \t]|$)
+```
+
+In the terminal line `alice@devbox [~/my project]$ pwd`, the named groups capture `alice` as `user`, `devbox` as `host`, and `~/my project` as `cwd`. The pattern matches through `$`, leaving the space and `pwd` outside the match.
+
+Terminal output paste saves the original prompt, including its separator, in `prompt` without adding the extracted fields to Markdown. Explicit fields override extracted metadata without changing the displayed prompt.
 
 ### To keep terminal colors
 
@@ -280,9 +294,8 @@ Use these options with a language listed in **Command languages**.
 | --- | --- |
 | `cmd` or `command` | Render the code block as a Command Block, even without prompt metadata or paired output. |
 | `multiline` | Treat the entire Command Block as one command. |
-| `prompt:"user@host:~/project"` | Set the user, host, and working directory together. `user` and `user@host` also work. |
-| `user:me`, `host:server`, `cwd:~/project` | Set prompt fields individually. `directory`, `dir`, `wd`, and `pwd` are aliases for `cwd`. If any individual field is set, `prompt` is ignored. |
-| `prompt-text:"user@host:~$"` | Use the literal prompt instead of reconstructing it. End it with `$`, `#`, `%`, or `>`. |
+| `prompt:"user@host:~/project$"` or `pmt:user@host:~/project$` | Use a literal prompt. Include the final `$`, `#`, `%`, or `>`, but omit the space before the command when typing it by hand. |
+| `user:me`, `host:server`, `cwd:~/project` | Set metadata explicitly. Without `prompt`, these fields build the displayed prompt. `directory`, `dir`, `wd`, and `pwd` are aliases for `cwd`. |
 | `prompt-display:inline` | Show the prompt alongside the command. |
 | `prompt-display:hide` | Show only the prompt symbol. Hover over it to see the full prompt. |
 

@@ -1,5 +1,5 @@
 import { ansiText, encodeAnsiSource, normalizeTerminalLine, trailingAnsiSgr } from './ansi-text';
-import { continuesCommand, formatCommandPrompt } from './commands';
+import { continuesCommand } from './commands';
 import { continuationPadding, terminalContinuationMatcher } from './terminal-continuation';
 import { createPromptDetector, type PromptDetector, type TranscriptPrompt } from './terminal-prompt';
 
@@ -34,7 +34,7 @@ export function parseTerminalTranscript(
   const entries: TranscriptEntry[] = [];
   let reference = first.prompt;
   let prompt = first.prompt;
-  let padding = continuationPadding(prompt.text);
+  let padding = continuationPadding(prompt.text + prompt.separator);
   let firstLine = ansiText(lastCommandLine);
   let command = first.command.trim() ? [first.command] : [];
   let output: string[] = [];
@@ -75,7 +75,7 @@ export function parseTerminalTranscript(
       }
       flush();
       prompt = next.prompt;
-      padding = continuationPadding(prompt.text);
+      padding = continuationPadding(prompt.text + prompt.separator);
       firstLine = afterInterrupt && redraw ? line.slice(redraw[0].length) : line;
       if (!next.approximate) reference = prompt;
       command = next.command.trim() ? [next.command] : [];
@@ -112,7 +112,7 @@ export function formatTerminalTranscript(entries: readonly TranscriptEntry[], ke
   for (const { prompt, command, output } of entries) {
     const multiline = command.includes('\n');
     const info = `${prompt.language} cmd${multiline ? ' multiline' : ''}`;
-    fences.push(terminalFence(info + terminalPromptOptions(prompt.language, prompt.text, prompt.context, multiline), command));
+    fences.push(terminalFence(info + terminalPromptOptions(prompt.text + prompt.separator), command));
     if (output.length > 0) {
       const body = output.join('\n');
       fences.push(terminalFence(keepAnsi ? 'ansi' : 'plaintext', keepAnsi ? encodeAnsiSource(body) : ansiText(body)));
@@ -121,19 +121,6 @@ export function formatTerminalTranscript(entries: readonly TranscriptEntry[], ke
   return fences.join('\n');
 }
 
-export function terminalPromptOptions(
-  language: string, text: string, context: TranscriptPrompt['context'], multiline: boolean, hide = true,
-): string {
-  let info = '';
-  if (context?.user && context.host && context.cwd) {
-    info += ` prompt:${quoteTerminalOption(`${context.user}@${context.host}:${context.cwd}`)}`;
-  } else if (context?.cwd) {
-    info += ` cwd:${quoteTerminalOption(context.cwd)}`;
-  }
-  const formatted = formatCommandPrompt(language, { ...context, promptDisplay: 'hide' });
-  // Multiline commands need the original width even when the prompt is just a symbol.
-  const needsText = text !== (formatted.tooltip || formatted.symbol) || (multiline && !context?.cwd);
-  if (needsText) info += ` prompt-text:${quoteTerminalOption(text)}`;
-  if (hide && (needsText || context?.cwd)) info += ' prompt-display:hide';
-  return info;
+export function terminalPromptOptions(prompt: string, hide = true): string {
+  return ` prompt:${quoteTerminalOption(prompt)}${hide ? ' prompt-display:hide' : ''}`;
 }

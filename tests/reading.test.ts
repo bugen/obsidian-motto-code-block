@@ -200,14 +200,33 @@ describe('reading mode headers', () => {
     expect(bubble()).toBeNull();
   });
 
+  it('colors the captured positions in a custom prompt without replacing its text or displaying its trailing spaces', async () => {
+    const prompt = 'lab/my work|lab:alice%';
+    const source = `\`\`\`sh cmd pmt:"${prompt}  " host:explicit prompt-display:inline\npwd\n\`\`\``;
+    const rule = { id: 'custom-1', enabled: true,
+      source: String.raw`^lab/(?<cwd>[^|]+)\|(?<host>[\w-]+):(?<user>[\w-]+)%$` };
+    const settings = parseSettings({ terminalPromptPatterns: [rule] });
+    const { renderer, context, updateSettings } = fixture(source, settings);
+    const shell = block('pwd', 'sh');
+    await renderer.process(shell.section, context);
+    const row = () => shell.section.querySelector('.motto-command-prompt');
+    expect(row()?.textContent).toBe(prompt);
+    expect(row()?.querySelector('.motto-command-prompt-host')?.textContent).toBe('lab');
+    expect(row()?.querySelector('.motto-command-prompt-context')?.firstChild?.textContent).toBe('lab/');
+    expect(row()?.querySelector('.motto-command-prompt-cwd')?.textContent).toBe('my work');
+    updateSettings(parseSettings({ terminalPromptPatterns: [{ ...rule, enabled: false }] }));
+    expect(row()?.textContent).toBe(prompt);
+    expect(row()?.querySelector('.motto-command-prompt-host')).toBeNull();
+  });
+
   it.each(['light', 'dark'] as const)('uses the %s setting for context colors without changing the symbol', async (mode) => {
     document.body.classList.toggle('theme-dark', mode === 'dark');
     const stylesheet = document.body.createEl('style');
     stylesheet.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
     const source = [
-      '```bash cmd prompt-text:"(dev) alice@server:~/work$" prompt-display:inline\npwd\n```',
-      '```bash cmd prompt-text:"(custom) work$" prompt-display:inline\nls\n```',
-      '```bash cmd prompt-text:"(custom) work$" prompt-display:hide\nwhoami\n```',
+      '```bash cmd prompt:"(dev) alice@server:~/work$ " prompt-display:inline\npwd\n```',
+      '```bash cmd pmt:"(custom) work$" prompt-display:inline\nls\n```',
+      '```bash cmd pmt:"(custom) work$" prompt-display:hide\nwhoami\n```',
     ].join('\n\n');
     const { renderer, context, updateSettings } = fixture(source);
     const accent = 'rgb(35, 40, 100)';
@@ -254,7 +273,7 @@ describe('reading mode headers', () => {
   });
 
   it('updates unsaved prompt options when entering a preview that reused its rendered sections', async () => {
-    const saved = '```bash cmd prompt:"demo@server:~" prompt-display:inline\npwd\n```';
+    const saved = '```bash cmd user:demo host:server cwd:~ prompt-display:inline\npwd\n```';
     const updated = saved.replace('prompt-display:inline', 'prompt-display:hide');
     const { context } = fixture(saved);
     const shell = block('pwd', 'bash');
@@ -330,9 +349,9 @@ describe('reading mode headers', () => {
     const stylesheet = document.body.createEl('style');
     stylesheet.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
     const { renderer, context, updateSettings } = fixture([
-      '```bash cmd prompt:"demo@server:~" prompt-display:inline\npwd\n```',
+      '```bash cmd user:demo host:server cwd:~ prompt-display:inline\npwd\n```',
       '```ansi\n/home/demo\n```',
-      '```bash cmd prompt:"root@server:/work" prompt-display:inline\nls\n```',
+      '```bash cmd user:root host:server cwd:/work prompt-display:inline\nls\n```',
       '```ansi\nresult\n```',
     ].join('\n'));
     const first = block('pwd', 'bash');
@@ -469,9 +488,9 @@ describe('reading mode headers', () => {
 
   it('switches prompts and copies commands without offering boundary edits in Reading view', async () => {
     const source = [
-      '```bash cmd prompt:"demo@server:~" prompt-display:inline\nprintf \\\n  hello\n```',
+      '```bash cmd user:demo host:server cwd:~ prompt-display:inline\nprintf \\\n  hello\n```',
       '```ansi\nhello\n```',
-      '```powershell cmd prompt:"demo@server:C:/work" prompt-display:hide\nGet-Location\n```',
+      '```powershell cmd user:demo host:server cwd:C:/work prompt-display:hide\nGet-Location\n```',
       '',
       '```bash cmd\nwhoami\n```',
     ].join('\n');
@@ -506,7 +525,7 @@ describe('reading mode headers', () => {
   });
 
   it('displays only the symbol and keeps the complete prompt in the hover text', async () => {
-    const { renderer, context } = fixture('```bash cmd prompt:"demo@server:~/deep/path" prompt-display:hide\npwd\n```');
+    const { renderer, context } = fixture('```bash cmd prompt:"demo@server:~/deep/path$" prompt-display:hide\npwd\n```');
     const shell = block('pwd', 'bash');
     await renderer.process(shell.section, context);
 
@@ -520,7 +539,7 @@ describe('reading mode headers', () => {
 
   it('displays a literal transcript prompt in the tooltip, header and inline', async () => {
     const prompt = '(PROD) [dev@node-01 ~]#';
-    const source = `\`\`\`bash cmd prompt-text:"${prompt}" prompt-display:hide\npwd\n\`\`\`\n\`\`\`bash cmd\nls\n\`\`\``;
+    const source = `\`\`\`bash cmd prompt:"${prompt}" prompt-display:hide\npwd\n\`\`\`\n\`\`\`bash cmd\nls\n\`\`\``;
     const { renderer, context } = fixture(source);
     const shell = block('pwd', 'bash');
     await renderer.process(shell.section, context);
@@ -998,7 +1017,7 @@ describe('reading mode headers', () => {
     const settings = parseSettings({
       tapMyHippo: true, outputToggleStyles: { light: { icon: 'hippo' } },
     });
-    const { renderer, context, updateSettings } = fixture(`\`\`\`sh cmd prompt-text:"demo@node:~$" prompt-display:hide\n${command}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``, settings);
+    const { renderer, context, updateSettings } = fixture(`\`\`\`sh cmd prompt:"demo@node:~$" prompt-display:hide\n${command}\n\`\`\`\n\`\`\`ansi\n/srv\n\`\`\``, settings);
     const shell = block(command, 'sh');
     const ansi = block('/srv', 'ansi');
     await renderer.process(shell.section, context);
@@ -1192,9 +1211,9 @@ describe('reading mode headers', () => {
 
   it.each([
     ['user:root host:server cwd:/srv/app', 'root@server:/srv/app'],
-    ['prompt:"root@server:/srv/app"', 'root@server:/srv/app'],
-    ['prompt:"root"', 'root'],
-    ['prompt:"root@server"', 'root@server'],
+    ['user:root host:server cwd:/srv/app', 'root@server:/srv/app'],
+    ['user:root', 'root'],
+    ['user:root host:server', 'root@server'],
   ])('renders and copies commands with %s', async (metadata, contextText) => {
     const commands = 'pwd\nprintf \\\n  "hello"';
     const output = '\x1b[32mUNIQUE OUTPUT\x1b[0m';
@@ -1912,7 +1931,7 @@ describe('reading mode headers', () => {
   it.each(['whitespace', 'no code element'])('keeps empty commands and their output in a session (%s)', async (variant) => {
     const source = [
       '```bash cmd', 'date', '```',
-      '```bash cmd prompt-text:"demo@node:~$" prompt-display:hide', '```',
+      '```bash cmd prompt:"demo@node:~$" prompt-display:hide', '```',
       '```plaintext', 'logout', 'Connection to node closed.', '```',
       '```bash cmd', 'pwd', '```',
     ].join('\n');

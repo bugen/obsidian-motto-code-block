@@ -1,12 +1,15 @@
 import { parser } from '@lezer/markdown';
 import { solidHippoColor } from './hippo-colors';
 import { DEFAULT_SETTINGS, isLanguageEnabled, type MottoSettings } from './settings';
+import { configuredPromptPatterns, isLiteralPrompt, literalPromptFields, promptMetadata, promptWithoutSeparator,
+  type PromptFieldRange } from './terminal-prompt';
 
 export interface TerminalContext {
   user?: string;
   host?: string;
   cwd?: string;
   promptText?: string;
+  promptFields?: readonly PromptFieldRange[];
   promptDisplay?: 'inline' | 'hide';
 }
 
@@ -69,7 +72,7 @@ const farmColorOptions = new Set(['hippo_color', 'farm_color', 'speech_bubble_co
 const foldOptions = new Map([['fold', true], ['expand', false], ['unfold', false]]);
 const valueOptions = new Map([
   ['title', 'title'], ['file', 'file'], ['header-style', 'header-style'], ['prompt', 'prompt'],
-  ['prompt-display', 'prompt-display'], ['prompt-text', 'prompt-text'],
+  ['prompt-display', 'prompt-display'], ['pmt', 'prompt'],
   ['user', 'user'], ['host', 'host'], ['cwd', 'cwd'],
   ['directory', 'cwd'], ['dir', 'cwd'], ['wd', 'cwd'], ['pwd', 'cwd'],
 ]);
@@ -162,14 +165,14 @@ export function withoutTerminalCommandOptions(info: string, prompt: boolean, mul
   const { optionsFrom } = infoLanguage(info);
   const options = [...infoOptions(info, optionsFrom)].filter(({ key }) =>
     (multiline && key === 'multiline') ||
-    (prompt && ['prompt', 'prompt-text', 'user', 'host', 'cwd', 'directory', 'dir', 'wd', 'pwd'].includes(key)));
+    (prompt && valueOptions.get(key) === 'prompt'));
   for (const { space, to } of options.reverse()) {
     info = info.slice(0, space) + info.slice(to);
   }
   return info.trimEnd();
 }
 
-export function parseInfo(info: string): {
+export function parseInfo(info: string, patterns = configuredPromptPatterns(DEFAULT_SETTINGS.terminalPromptPatterns).patterns): {
   language: string; title: string; hasParameters: boolean;
   exclude?: boolean;
   explicitCommand?: true;
@@ -199,7 +202,7 @@ export function parseInfo(info: string): {
     }
     const hasValue = value !== undefined;
     const valueKey = key === 'encoding' && language === 'ansi' ? key : valueOptions.get(key);
-    if (hasValue && (valueKey === 'prompt' || valueKey === 'prompt-text' ||
+    if (hasValue && (valueKey === 'prompt' ||
       valueKey === 'user' || valueKey === 'host' || valueKey === 'cwd')) {
       hasPromptParameters = true;
     } else if (foldOptions.has(key) ||
@@ -240,23 +243,19 @@ export function parseInfo(info: string): {
     diagnostics.push('Invalid "header-style" option. Use a callout type containing only letters, numbers, hyphens, or underscores.');
   }
   const context: TerminalContext = {};
+  const prompt = values.get('prompt');
+  if (prompt !== undefined) {
+    if (isLiteralPrompt(prompt)) {
+      const text = promptWithoutSeparator(prompt);
+      const fields = literalPromptFields(text, patterns);
+      Object.assign(context, promptMetadata(text, fields));
+      context.promptText = prompt;
+      if (fields.length) context.promptFields = fields;
+    } else diagnostics.push('Invalid "prompt" option. End the prompt with "$", "#", ">", or "%".');
+  }
   for (const key of ['user', 'host', 'cwd'] as const) {
     const value = values.get(key);
     if (value !== undefined) context[key] = value;
-  }
-  const prompt = values.get('prompt');
-  if (prompt !== undefined && Object.keys(context).length === 0) {
-    const parts = /^([^@:]*)(?:@([^@:]*)(?::(.*))?)?$/.exec(prompt);
-    if (parts && prompt.length > 0) {
-      context.user = parts[1]!;
-      if (parts[2] !== undefined) context.host = parts[2];
-      if (parts[3] !== undefined) context.cwd = parts[3];
-    } else diagnostics.push('Invalid "prompt" option. Use "user", "user@host", or "user@host:cwd".');
-  }
-  const promptText = values.get('prompt-text');
-  if (promptText !== undefined) {
-    if (/[$#>%]$/.test(promptText)) context.promptText = promptText;
-    else diagnostics.push('Invalid "prompt-text" option. End the prompt with "$", "#", ">", or "%".');
   }
   const promptDisplay = values.get('prompt-display')?.toLowerCase();
   if (promptDisplay === 'inline' || promptDisplay === 'hide') context.promptDisplay = promptDisplay;
@@ -323,8 +322,9 @@ export function isCodeBlockEnabled(
 export function parseCodeBlocks(
   source: string,
   settings: Pick<MottoSettings, 'commandBlocks' | 'commandLanguages' | 'outputLanguages' |
-    'languageIncludeList' | 'languageExcludeList'> = DEFAULT_SETTINGS,
+    'languageIncludeList' | 'languageExcludeList' | 'terminalPromptPatterns'> = DEFAULT_SETTINGS,
 ): { blocks: CodeBlock[]; diagnostics: Diagnostic[] } {
+  const { patterns } = configuredPromptPatterns(settings.terminalPromptPatterns);
   const starts = [0];
   for (let index = 0; index < source.length; index++) {
     if (source[index] === '\n') starts.push(index + 1);
@@ -341,7 +341,7 @@ export function parseCodeBlocks(
       if (ref.name !== 'FencedCode') return;
       const node = ref.node;
       const infoNode = node.getChild('CodeInfo');
-      const info = parseInfo(infoNode ? source.slice(base + infoNode.from, base + infoNode.to) : '');
+      const info = parseInfo(infoNode ? source.slice(base + infoNode.from, base + infoNode.to) : '', patterns);
       const startLine = lineAt(starts, base + node.from);
       const endLine = lineAt(starts, base + node.to);
       const closed = node.getChildren('CodeMark').length > 1;

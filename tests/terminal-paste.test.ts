@@ -102,7 +102,7 @@ it.each([true, false])('registers editor-only paste and inserts one adjacent Mar
   expect(trigger(keep)).toBe(true);
   await vi.waitFor(() => {
     const output = keep ? '```ansi\n\\x1B[32m\\x09C:\\\\work\\x1B[0m\n```' : '```plaintext\n\tC:\\work\n```';
-    const info = '```sh cmd prompt-text:"custom!$" prompt-display:hide';
+    const info = '```sh cmd prompt:"custom!$ " prompt-display:hide';
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
       `\n${info}\npwd\n\`\`\`\n${output}\n${info}\nls\n\`\`\`\n\n`,
     );
@@ -143,10 +143,10 @@ it.each([true, false])('keeps styling that starts after the command echo (keep A
   await vi.waitFor(() => {
     const markdown = editor.replaceSelection.mock.calls[0]?.[0];
     expect(markdown).toBe(
-      '\n```sh cmd prompt:"demo@node:~/work" prompt-display:hide\nls\n```\n' +
+      '\n```sh cmd prompt:"demo@node:~/work$ " prompt-display:hide\nls\n```\n' +
       (keep ? '```ansi\n\\x1B[1m\\x1B[34mascii\\x1B[22m\\x1B[39m    \\x1B[1m\\x1B[34msrc\nlib\\x1B[22m\\x1B[39m\n```\n'
         : '```plaintext\nascii    src\nlib\n```\n') +
-      '```sh cmd prompt:"demo@node:~/work" prompt-display:hide\ncd\n```\n\n',
+      '```sh cmd prompt:"demo@node:~/work$ " prompt-display:hide\ncd\n```\n\n',
     );
   });
 });
@@ -177,7 +177,7 @@ it('skips the script header and uses the selected line and ANSI toggle after loa
   picker.paste.click();
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      '\n```sh cmd\npwd\n```\n```ansi\n\\x1B[0m\\x1B[34mresult\\x1B[0m\n```\n\n',
+      '\n```sh cmd prompt:"$ " prompt-display:hide\npwd\n```\n```ansi\n\\x1B[0m\\x1B[34mresult\\x1B[0m\n```\n\n',
     );
   });
 });
@@ -220,7 +220,7 @@ it.each(['shell', 'powershell'] as const)('uses the %s choice in the interactive
   const language = mode === 'shell' ? 'sh' : 'powershell';
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      `\n\`\`\`${language} cmd prompt-text:"work>" prompt-display:hide\npwd\n\`\`\`\n\`\`\`plaintext\nresult\n\`\`\`\n\n`,
+      `\n\`\`\`${language} cmd prompt:"work> " prompt-display:hide\npwd\n\`\`\`\n\`\`\`plaintext\nresult\n\`\`\`\n\n`,
     );
   });
 });
@@ -259,7 +259,7 @@ it('previews an invalid draft and applies the corrected ranges only after Apply'
   expect(session.button('Apply').disabled).toBe(false);
   session.button('Apply').click();
   await vi.waitFor(() => expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-    '\n```sh cmd\npwd\n```\n```ansi\n/work\n```\n```sh cmd prompt-text:"custom!$" prompt-display:hide\nls\n```\n' +
+    '\n```sh cmd prompt:"$ " prompt-display:hide\npwd\n```\n```ansi\n/work\n```\n```sh cmd prompt:"custom!$ " prompt-display:hide\nls\n```\n' +
     '```ansi\n\\x1B[32mresult\\x1B[0m\n```\n\n',
   ));
 });
@@ -282,8 +282,8 @@ it.each([false, true])('uses the enabled continuation pattern in both paste mode
     session.button('Apply').click();
   } else trigger(false);
   await vi.waitFor(() => expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-    '\n```sh cmd multiline prompt-text:"$" prompt-display:hide\nstart\nmore> first\n```\n' +
-    '```plaintext\nskip> result\nmore> still output\n```\n```sh cmd\nnext\n```\n\n',
+    '\n```sh cmd multiline prompt:"$ " prompt-display:hide\nstart\nmore> first\n```\n' +
+    '```plaintext\nskip> result\nmore> still output\n```\n```sh cmd prompt:"$ " prompt-display:hide\nnext\n```\n\n',
   ));
 });
 
@@ -312,7 +312,7 @@ it('keeps PowerShell mode when the dedicated command needs a start line', async 
   picker.paste.click();
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      '\n```powershell cmd prompt-text:"work>" prompt-display:hide\npwd\n```\n\n',
+      '\n```powershell cmd prompt:"work> " prompt-display:hide\npwd\n```\n\n',
     );
   });
 });
@@ -335,7 +335,7 @@ it('shows only the redrawn prompt and does not paste the erased prompt as a comm
   picker.selectLine(2);
   picker.paste.click();
   await vi.waitFor(() => {
-    expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith('\n```sh cmd\nprintf "$ "\n```\n\n');
+    expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith('\n```sh cmd prompt:"$ " prompt-display:hide\nprintf "$ "\n```\n\n');
   });
 });
 
@@ -395,7 +395,7 @@ it.each([
   trigger(false);
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      `\n${commands.map((command) => `\`\`\`sh cmd\n${command}\n\`\`\``).join('\n')}\n\n`,
+      `\n${commands.map((command) => `\`\`\`sh cmd prompt:"$ " prompt-display:hide\n${command}\n\`\`\``).join('\n')}\n\n`,
     );
   });
 });
@@ -418,7 +418,7 @@ it.each([true, false])('separates commands across a fish Ctrl-C redraw (keep ANS
   trigger(keep);
   const output = keep ? `\`\`\`ansi\n\\x1B[32m${art.replaceAll('\\', '\\\\')}\\x1B[0m\n\n\`\`\``
     : `\`\`\`plaintext\n${art}\n\n\`\`\``;
-  const info = `\`\`\`sh cmd prompt-text:"${prompt}" prompt-display:hide`;
+  const info = `\`\`\`sh cmd prompt:"${prompt} " prompt-display:hide`;
   const interrupt = `\`\`\`${keep ? 'ansi' : 'plaintext'}\n^C\n\`\`\``;
   await vi.waitFor(() => {
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
@@ -436,9 +436,9 @@ it.each([true, false])('uses only enabled prompt patterns when pasting (host%% e
   trigger(false);
   await vi.waitFor(() => {
     const output = `100% finished${enabled ? '' : '\nhost% ls'}`;
-    const next = enabled ? '\n```sh cmd prompt-text:"host%" prompt-display:hide\nls\n```' : '';
+    const next = enabled ? '\n```sh cmd prompt:"host% " prompt-display:hide\nls\n```' : '';
     expect(editor.replaceSelection).toHaveBeenCalledExactlyOnceWith(
-      `\n\`\`\`sh cmd\npwd\n\`\`\`\n\`\`\`plaintext\n${output}\n\`\`\`${next}\n\n`,
+      `\n\`\`\`sh cmd prompt:"$ " prompt-display:hide\npwd\n\`\`\`\n\`\`\`plaintext\n${output}\n\`\`\`${next}\n\n`,
     );
   });
 });

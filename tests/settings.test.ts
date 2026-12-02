@@ -17,6 +17,16 @@ describe('saved settings', () => {
     expect(parseSettings(null).terminalPromptPatterns.find(({ id }) => id === 'zsh-macos')?.enabled).toBe(true);
   });
 
+  it('adds newly shipped prompt presets to existing settings without changing saved rules', () => {
+    const saved = DEFAULT_SETTINGS.terminalPromptPatterns.filter(({ id }) => id !== 'fish-default');
+    const custom = { id: 'custom-1', source: '^local%$', enabled: true };
+    const disabled = saved.map((pattern) => ({ ...pattern, enabled: false }));
+    const { terminalPromptPatterns } = parseSettings({ terminalPromptPatterns: [custom, ...disabled] });
+    expect(terminalPromptPatterns).toEqual([
+      custom, ...disabled, expect.objectContaining({ id: 'fish-default', enabled: true }),
+    ]);
+  });
+
   it.each([true, false])('updates the saved Zsh continuation preset without changing its enabled state (%s)', (enabled) => {
     const custom = { id: 'custom-1', source: '^more> ', enabled: true };
     const { terminalContinuationPatterns } = parseSettings({

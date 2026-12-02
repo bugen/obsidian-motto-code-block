@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../src/settings';
 import { compilePromptPatterns } from '../src/terminal-prompt';
 import { changeSessionRange, formatTerminalSession, makeSessionPromptFinder, noteSessionReplacement,
   sessionError, sessionForNote, sessionForPaste } from '../src/terminal-session';
-import { parseTerminalTranscript } from '../src/terminal-transcript';
+import { formatTerminalTranscript, parseTerminalTranscript } from '../src/terminal-transcript';
 
 it('detects a prompt on split, conversion, and moved starts but keeps manual cuts when only the end moves', () => {
   const parsed = parseTerminalTranscript('$ pwd\nresult\nlab% one\nlab% two\nordinary\n$ next', undefined, [], true);
@@ -31,7 +31,7 @@ it('detects a prompt on split, conversion, and moved starts but keeps manual cut
 
 it.each(['\n', '\r\n'])('preserves untouched fences and separates a newly exposed neighboring output (%j)', (newline) => {
   const rawOutput = '\x1b[32mfirst\x1b[0m';
-  const untouched = `~~~~bash cmd title:"unchanged" prompt:demo prompt-display:inline\npwd\n~~~~\n` +
+  const untouched = `~~~~bash cmd title:"unchanged" prompt:demo$ prompt-display:inline\npwd\n~~~~\n` +
     `~~~ansi encoding:raw fold\n${rawOutput}\n~~~`;
   const remaining = '```sh cmd title:Last\nls\n```\n```plaintext\nlisted\n```';
   const note = `Before\n\n${untouched}\n${remaining}\n\`\`\`ansi\nunrelated\n\`\`\`\n\nAfter`.replaceAll('\n', newline);
@@ -59,4 +59,25 @@ it('rejects nested fences and preserves an invalid manual cut in preview text', 
   session.ranges[0]!.promptLength = 5;
   expect(sessionError(session)).toContain('prompt on line 1');
   expect(formatTerminalSession(session)).toBe('```sh cmd\ncustom!$  pwd\n```');
+});
+
+it('round-trips the original prompt separator and leading command whitespace when a command becomes output', () => {
+  const parsed = parseTerminalTranscript('$ pwd\n$\t  ls\n$ id\nresult');
+  if ('error' in parsed) throw new Error(parsed.error);
+  const note = formatTerminalTranscript(parsed.entries, false);
+  expect(note).toContain('prompt:"$\t" prompt-display:hide\n  ls');
+  const { session } = sessionForNote(note, parseCodeBlocks(note).blocks.filter(({ terminal }) => terminal))!;
+  expect(session.lines[1]).toBe('$\t  ls');
+  changeSessionRange(session, 1, 'toggle', () => 0);
+  expect(sessionError(session)).toBeUndefined();
+  expect(formatTerminalSession(session)).toContain('```plaintext\n$\t  ls\n```');
+});
+
+it('keeps explicit fields when a prompt alias is replaced by a corrected boundary', () => {
+  const note = '```sh cmd pmt:"old$ " host:explicit cwd:/work\nnew$ pwd\n```';
+  const { session } = sessionForNote(note, parseCodeBlocks(note).blocks)!;
+  expect(session.lines[0]).toBe('old$ new$ pwd');
+  session.ranges[0]!.promptLength = 'old$ new$ '.length;
+  const markdown = formatTerminalSession(session);
+  expect(markdown).toBe('```sh cmd host:explicit cwd:/work prompt:"old$ new$ "\npwd\n```');
 });

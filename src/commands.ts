@@ -1,6 +1,6 @@
 import type { CodeBlock, TerminalContext } from './codeblock';
 import { continuationPadding, terminalContinuationMatcher, type ContinuationMatcher } from './terminal-continuation';
-import { literalPromptContext } from './terminal-prompt';
+import { promptWithoutSeparator, type PromptFieldRange } from './terminal-prompt';
 
 export const DEFAULT_COMMAND_LANGUAGES = ['sh', 'bash', 'zsh', 'csh', 'fish', 'powershell'] as const;
 
@@ -26,31 +26,41 @@ function promptParts({ user, host, cwd }: TerminalContext): PromptPart[] {
   return parts;
 }
 
-function literalPromptParts(text: string, context: string): PromptPart[] | undefined {
-  const fields = literalPromptContext(text);
-  if (!fields) return;
-  const parts = promptParts(fields);
-  const suffix = parts.map((part) => part.text).join('');
-  if (!context.endsWith(suffix)) return;
-  const prefix = context.slice(0, context.length - suffix.length);
-  if (prefix) parts.unshift({ text: prefix });
+export function literalPromptParts(text: string, fields: readonly PromptFieldRange[] = []): PromptPart[] {
+  const parts: PromptPart[] = [];
+  let end = 0;
+  for (const { field, from, to } of fields) {
+    if (from < end) continue;
+    if (from > end) parts.push({ text: text.slice(end, from) });
+    parts.push({ field, text: text.slice(from, to) });
+    end = to;
+  }
+  if (end < text.length) parts.push({ text: text.slice(end) });
   return parts;
 }
 
 export function formatCommandPrompt(language: string, terminal?: TerminalContext): CommandPrompt {
-  const text = terminal?.promptText;
+  const text = terminal?.promptText && promptWithoutSeparator(terminal.promptText);
   const symbol = text?.slice(-1) || (language === 'powershell' ? '>' : terminal?.user === 'root' ? '#' : '$');
   const generatedParts = terminal ? promptParts(terminal) : [];
   const generated = generatedParts.map((part) => part.text).join('');
   const context = text ? text.slice(0, -1) : generated;
   const inlineContext = terminal?.promptDisplay === 'inline' ? context : '';
-  const parts = inlineContext ? (text && context !== generated ? literalPromptParts(text, context) : generatedParts) : undefined;
+  const parts = inlineContext ? (text ? literalPromptParts(context, terminal?.promptFields) : generatedParts) : undefined;
   return {
     symbol,
     inlineContext,
     ...(parts ? { inlineParts: parts } : {}),
     tooltip: context && terminal?.promptDisplay ? `${context}${symbol}` : '',
   };
+}
+
+export function commandPromptPrefix(language: string, terminal: TerminalContext): string {
+  const raw = terminal.promptText;
+  if (raw) return /[ \t]$/u.test(raw) ? raw : `${raw} `;
+  if (!terminal.user && !terminal.host && !terminal.cwd) return '';
+  const { inlineContext, symbol } = formatCommandPrompt(language, { ...terminal, promptDisplay: 'inline' });
+  return `${inlineContext}${symbol} `;
 }
 
 export interface CommandRange {
@@ -96,10 +106,7 @@ export function commandContinuationPrefixes(
   line: number; from: number; to: number;
 }[] {
   if (!terminal?.multiline) return [];
-  const prompt = terminal.promptText || ((terminal.user || terminal.host || terminal.cwd) &&
-    formatCommandPrompt(language, { ...terminal, promptDisplay: 'inline' }));
-  const promptText = typeof prompt === 'string' ? prompt : prompt ? prompt.inlineContext + prompt.symbol : '';
-  const padding = continuationPadding(promptText);
+  const padding = continuationPadding(commandPromptPrefix(language, terminal));
   const prefixes: { line: number; from: number; to: number }[] = [];
   let from = 0;
   for (const [line, value] of text.split('\n').entries()) {

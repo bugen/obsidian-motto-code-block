@@ -3,7 +3,7 @@ import { ansiText } from './ansi-text';
 import { padMarkdownBlock } from './markdown-insert';
 import { terminalContinuationMatcher } from './terminal-continuation';
 import type { MottoSettings } from './settings';
-import { compilePromptPatterns, createPromptDetector, type TranscriptShellMode } from './terminal-prompt';
+import { configuredPromptPatterns, createPromptDetector, type TranscriptShellMode } from './terminal-prompt';
 import { sessionForPaste, type EditTerminalSession } from './terminal-session';
 import { formatTerminalTranscript, parseTerminalTranscript, splitTerminalTranscript } from './terminal-transcript';
 
@@ -37,9 +37,7 @@ export async function pasteTerminalTranscript(
   const to = editor.getCursor('to');
   const selected = editor.getSelection();
   const source = interactive ? editor.getValue() : undefined;
-  const { patterns, invalid } = compilePromptPatterns(
-    settings.terminalPromptPatterns.map(({ source, enabled }) => enabled ? source : ''),
-  );
+  const { patterns, invalid } = configuredPromptPatterns(settings.terminalPromptPatterns);
   const ignoredSuffixes = settings.terminalIgnoredCommandSuffixes.split(/\r?\n/).map((suffix) => suffix.trim()).filter(Boolean);
   if (invalid.length > 0) {
     new Notice(`Motto Code Block: Invalid terminal prompt pattern(s) at position ${invalid.join(', ')}.`);

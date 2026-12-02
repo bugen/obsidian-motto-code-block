@@ -7,7 +7,7 @@ import { parseSettings, type MottoSettings } from './settings';
 import { MottoSettingsTab } from './settings-tab';
 import { pasteTerminalTranscript, type ChooseTerminalPasteStart, type TerminalPasteOptions } from './terminal-paste';
 import { TerminalPasteModal } from './terminal-paste-modal';
-import { compilePromptPatterns } from './terminal-prompt';
+import { configuredPromptPatterns } from './terminal-prompt';
 import type { EditTerminalSession } from './terminal-session';
 import { TerminalSessionModal } from './terminal-session-modal';
 
@@ -40,9 +40,7 @@ export default class MottoCodeBlockPlugin extends Plugin {
       sessionModal?.close();
     });
     const editSession: EditTerminalSession = (session, path, origin) => new Promise((resolve) => {
-      const { patterns, invalid } = compilePromptPatterns(
-        this.settings.terminalPromptPatterns.map(({ source, enabled }) => enabled ? source : ''),
-      );
+      const { patterns, invalid } = configuredPromptPatterns(this.settings.terminalPromptPatterns);
       if (invalid.length) {
         new Notice(`Motto Code Block: Invalid terminal prompt pattern(s) at position ${invalid.join(', ')}.`);
         resolve(undefined);

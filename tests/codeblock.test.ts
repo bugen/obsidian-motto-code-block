@@ -207,13 +207,13 @@ describe('command blocks', () => {
   });
 
   it.each(['inline', 'hide'])('keeps prompt-display:%s out of the automatic header unless another header option is present', (mode) => {
-    const options = `bash cmd prompt:"root@server:~/work tree" prompt-display:${mode}`;
+    const options = `bash cmd prompt:"root@server:~/work tree#" prompt-display:${mode}`;
     expect(parseInfo(options)).toMatchObject({
       hasParameters: false, context: { user: 'root', host: 'server', cwd: '~/work tree', promptDisplay: mode },
       diagnostics: [],
     });
     expect(parseInfo(`${options} title:Example`).hasParameters).toBe(true);
-    expect(parseInfo('bash prompt:"root@server:~" prompt-display:tooltip')).toMatchObject({
+    expect(parseInfo('bash prompt:"root@server:~#" prompt-display:tooltip')).toMatchObject({
       hasParameters: true, context: { user: 'root', host: 'server', cwd: '~' },
       diagnostics: ['Invalid "prompt-display" value. Use "inline" or "hide".'],
     });
@@ -266,19 +266,17 @@ describe('command blocks', () => {
     expect(parseCodeBlocks('```js user:root\nrun()\n```').blocks[0]?.terminal).toBeUndefined();
     expect(parseCodeBlocks('```sh pwd:"/work tree"\npwd\n```').blocks[0]?.terminal).toEqual({ cwd: '/work tree' });
     expect(parseCodeBlocks('```sh user:""\npwd\n```').blocks[0]?.terminal).toEqual({ user: '' });
-    expect(parseCodeBlocks('```js prompt:"root@server:/work"\nrun()\n```').blocks[0]?.terminal).toBeUndefined();
+    expect(parseCodeBlocks('```js prompt:"root@server:/work#"\nrun()\n```').blocks[0]?.terminal).toBeUndefined();
   });
 
   it.each([
-    ['sh prompt="root"', { user: 'root' }],
-    ['bash PROMPT:sato@localhost', { user: 'sato', host: 'localhost' }],
-    ['sh prompt="sato@localhost:/home/sato"', { user: 'sato', host: 'localhost', cwd: '/home/sato' }],
-    ["bash PROMPT:'root@server:/work tree'", { user: 'root', host: 'server', cwd: '/work tree' }],
-    ['fish prompt:sato@localhost:~/work:a@b', { user: 'sato', host: 'localhost', cwd: '~/work:a@b' }],
-    ['zsh prompt:"@server:"', { user: '', host: 'server', cwd: '' }],
-  ])('expands %s into individual execution metadata', (info, context) => {
+    ['sh pmt=sato@localhost:/home/sato$', { user: 'sato', host: 'localhost', cwd: '/home/sato', promptText: 'sato@localhost:/home/sato$' }],
+    ["bash PROMPT:'root@server:/work tree#  '", { user: 'root', host: 'server', cwd: '/work tree', promptText: 'root@server:/work tree#  ' }],
+    ['zsh pmt:lab%', { host: 'lab', promptText: 'lab%' }],
+    ['sh prompt:"$"', { promptText: '$' }],
+  ])('parses %s as a literal prompt and extracts preset fields', (info, context) => {
     expect(parseInfo(info)).toMatchObject({ context, diagnostics: [] });
-    expect(parseCodeBlocks(`\`\`\`${info}\npwd\n\`\`\``).blocks[0]?.terminal).toEqual(context);
+    expect(parseCodeBlocks(`\`\`\`${info}\npwd\n\`\`\``).blocks[0]?.terminal).toMatchObject(context);
   });
 
   it.each([
@@ -289,15 +287,14 @@ describe('command blocks', () => {
     ['dir:/other', { cwd: '/other' }],
     ['wd:/other', { cwd: '/other' }],
     ['pwd:/other', { cwd: '/other' }],
-  ])('ignores the entire prompt when %s is also specified, regardless of order', (option, context) => {
-    for (const prompt of ['prompt:root', 'prompt:root@server', 'prompt:"root@server:/srv/app"']) {
-      for (const options of [`${prompt} ${option}`, `${option} ${prompt}`]) {
-        const info = parseInfo(`sh ${options}`);
-        expect(info.context).toEqual(context);
-        expect(info.diagnostics).toEqual([]);
-      }
+  ])('preserves the prompt and overrides only %s, regardless of order', (option, context) => {
+    const prompt = 'pmt:root@server:/srv/app#';
+    for (const options of [`${prompt} ${option}`, `${option} ${prompt}`]) {
+      expect(parseInfo(`sh ${options}`)).toMatchObject({
+        context: { user: 'root', host: 'server', cwd: '/srv/app', promptText: 'root@server:/srv/app#', ...context },
+        diagnostics: [],
+      });
     }
-    expect(parseInfo(`sh prompt:invalid:prompt ${option}`)).toMatchObject({ context, diagnostics: [] });
   });
 
   it.each(['', 'user@@host', 'host:/work'])('reports malformed prompt %j without activating a command', (prompt) => {
@@ -307,7 +304,7 @@ describe('command blocks', () => {
     expect(result.blocks[0]?.terminal).toBeUndefined();
     expect(result.blocks[0]?.title).toBe('Command');
     expect(result.diagnostics).toEqual([{
-      line: 2, message: 'Invalid "prompt" option. Use "user", "user@host", or "user@host:cwd".',
+      line: 2, message: 'Invalid "prompt" option. End the prompt with "$", "#", ">", or "%".',
     }]);
   });
 
@@ -345,7 +342,7 @@ describe('command blocks', () => {
   it.each([
     ['sh', '', 'if true\n>   echo ok\n>output.log echo done\n> fi', 'if true\n  echo ok\n>output.log echo done\nfi'],
     ['sh', '', 'for i in a\nfor> do\nfor pipe>   cat\nfor> done', 'for i in a\ndo\n  cat\ndone'],
-    ['sh', ' prompt-text:"host ~>"', 'if true\n            echo ok\n        end', 'if true\n    echo ok\nend'],
+    ['sh', ' pmt:"host ~>"', 'if true\n            echo ok\n        end', 'if true\n    echo ok\nend'],
     ['sh', '', 'echo \\\n  indented', 'echo \\\n  indented'],
     ['powershell', '', 'Write-Output `\n>>   hello', 'Write-Output `\n  hello'],
   ])('keeps multiline source intact and removes only continuation prefixes when copying (%s)', (language, info, raw, expected) => {
@@ -378,7 +375,7 @@ describe('header options', () => {
     ['title:"No language"', '', 'No language'],
     ['json', 'json', ''],
     ['', '', ''],
-    ['sh prompt:"user@host:/work title:ignored" title:"Real title"', 'sh', 'Real title'],
+    ['sh prompt:"user@host:/work title:ignored$" title:"Real title"', 'sh', 'Real title'],
     ['py title:"Say \\"Hello\\"" ignored', 'py', 'Say "Hello"'],
     ['text file:C:\\work\\notes.txt', 'text', 'C:\\work\\notes.txt'],
   ])('parses %s', (source, language, title) => {
@@ -392,7 +389,7 @@ describe('header options', () => {
     ['sh cmd fold', true], ['sh custom command', false], ['sh cmd:true', false],
     ['js title:""', true], ['file:""', true], ['js fold', true],
     ['js expand', true], ['unfold:3', true], ['js header-style:note', true],
-    ['sh user:root', true], ['sh HOST=server', true], ['sh prompt:"user@host"', true],
+    ['sh user:root', true], ['sh HOST=server', true], ['sh prompt:"user@host$"', true],
     ['sh cwd:/work', true], ['sh directory:/work', true], ['sh dir:/work', true],
     ['sh wd:/work', true], ['sh pwd:/work', true],
     ['js arbitrary words', false], ['js custom:value', false], ['custom:value', false],

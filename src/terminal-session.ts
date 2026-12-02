@@ -1,8 +1,8 @@
 import { ansiText, decodeAnsiSource, encodeAnsiSource } from './ansi-text';
 import { parseCodeBlocks, withoutTerminalCommandOptions, type CodeBlock } from './codeblock';
-import { formatCommandPrompt } from './commands';
+import { commandPromptPrefix } from './commands';
 import type { MottoSettings } from './settings';
-import { createPromptDetector, literalPromptContext, type TranscriptPrompt } from './terminal-prompt';
+import { createPromptDetector, isLiteralPrompt, promptWithoutSeparator, type TranscriptPrompt } from './terminal-prompt';
 import { terminalFence, terminalPromptOptions, type TranscriptEntry } from './terminal-transcript';
 
 type RangeKind = 'command' | 'output';
@@ -39,8 +39,9 @@ export function sessionForPaste(entries: readonly TranscriptEntry[], keepAnsi: b
   const ranges: TerminalRange[] = [];
   for (const { prompt, command, output, firstLine } of entries) {
     const [first, ...rest] = command.split('\n');
-    const line = firstLine ?? `${prompt.text} ${first ?? ''}`;
-    const promptLength = prompt.text.length + Number(/[ \t]/u.test(line.charAt(prompt.text.length)));
+    const prefix = prompt.text + prompt.separator;
+    const line = firstLine ?? prefix + (first ?? '');
+    const promptLength = prefix.length;
     ranges.push({ start: lines.length, kind: 'command', promptLength, language: prompt.language });
     lines.push(line, ...rest);
     if (output.length) {
@@ -66,13 +67,9 @@ export function sessionForNote(source: string, blocks: readonly CodeBlock[]): {
     const raw = block.language === 'ansi' ? decodeAnsiSource(block.text, block.ansiRaw) : block.text;
     const body = raw.split('\n');
     const terminal = kind === 'command' ? block.terminal : undefined;
-    let promptLength = 0;
-    if (terminal && (terminal.promptText || terminal.user || terminal.host || terminal.cwd)) {
-      const { inlineContext, symbol } = formatCommandPrompt(block.language, { ...terminal, promptDisplay: 'inline' });
-      const prefix = `${inlineContext}${symbol} `;
-      promptLength = prefix.length;
-      body[0] = prefix + body[0];
-    }
+    const prefix = terminal ? (!body[0] && terminal.promptText || commandPromptPrefix(block.language, terminal)) : '';
+    const promptLength = prefix.length;
+    body[0] = prefix + body[0];
     const start = lines.length;
     lines.push(...body);
     ranges.push({ start, kind, promptLength, language, original: {
@@ -104,7 +101,7 @@ export function makeSessionPromptFinder(session: TerminalSession, patterns: read
   const modeFor = (range: TerminalRange) => range.language === 'powershell' ? 'powershell' : 'shell';
   for (const range of session.ranges) {
     if (range.kind !== 'command' || !range.promptLength) continue;
-    const text = ansiText(session.lines[range.start]!).slice(0, range.promptLength).trimEnd();
+    const text = promptWithoutSeparator(ansiText(session.lines[range.start]!).slice(0, range.promptLength));
     const result = createPromptDetector(patterns, modeFor(range))(text, undefined);
     if (result?.prompt.text === text) references.push({ start: range.start, prompt: result.prompt });
   }
@@ -169,8 +166,8 @@ export function sessionError(session: TerminalSession): string | undefined {
   }
   for (const range of session.ranges) {
     if (range.kind !== 'command' || !range.promptLength) continue;
-    const prompt = ansiText(session.lines[range.start]!).slice(0, range.promptLength).trimEnd();
-    if (!/[$#>%]$/u.test(prompt)) return `The prompt on line ${range.start + 1} must end with $, #, % or >.`;
+    const prompt = ansiText(session.lines[range.start]!).slice(0, range.promptLength);
+    if (!isLiteralPrompt(prompt)) return `The prompt on line ${range.start + 1} must end with $, #, % or >.`;
   }
 }
 
@@ -190,11 +187,11 @@ export function formatTerminalSession(session: TerminalSession): string {
       return terminalFence(original?.info ?? outputLanguage, body);
     }
     const line = ansiText(lines[0]!);
-    const prompt = line.slice(0, promptLength).trimEnd();
+    const prompt = line.slice(0, promptLength);
     let info = original ? withoutTerminalCommandOptions(original.info, changedPrompt, resized) : `${language} cmd`;
     if (resized && lines.length > 1) info += ' multiline';
-    if (changedPrompt && /[$#>%]$/u.test(prompt)) {
-      info += terminalPromptOptions(language, prompt, literalPromptContext(prompt), lines.length > 1, !original);
+    if (changedPrompt && isLiteralPrompt(prompt)) {
+      info += terminalPromptOptions(prompt, !original);
     } else if (changedPrompt && promptLength) {
       // Show the original line in Preview when its selected prompt cannot be saved.
       return terminalFence(info, lines.map(ansiText).join('\n'));

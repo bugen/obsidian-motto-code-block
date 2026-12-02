@@ -194,7 +194,7 @@ export class MottoSettingsTab extends PluginSettingTab {
       'Vertical spacing between commands in the same block. Small keeps the original spacing; Middle is the default. Continued lines are unchanged.',
       COMMAND_SPACING_MODES, { small: 'Small', middle: 'Middle', large: 'Large' }, noCommands);
     this.addTerminalPatterns(commands, 'terminalPromptPatterns', 'prompt',
-      'Used when pasting terminal output. Enter a JavaScript regular expression without / delimiters. Match from the start through the final $, #, % or >, excluding the following space. Custom patterns are tried before presets. Automatic detection still runs if no enabled pattern matches.');
+      'Used to detect pasted prompts and extract fields from saved prompts. Enter a JavaScript regular expression without / delimiters. Match through the final $, #, % or >, excluding following whitespace. Use named groups user, host, and cwd to extract fields. Custom patterns are tried before presets.');
     this.addTerminalPatterns(commands, 'terminalContinuationPatterns', 'continuation',
       'Used for terminal paste and for displaying and copying multiline commands. Enter a JavaScript regular expression without / delimiters. Match only the prefix to remove, including its separator. Custom patterns apply to all shells and are tried before presets. Prompt-width indentation is recognized separately.');
     this.addIgnoredTerminalCommandSuffixes(commands);

@@ -1,6 +1,7 @@
 import { Notice, setIcon } from 'obsidian';
 import type { CodeBlock } from './codeblock';
-import { commandContinuationPrefixes, commandCopyText } from './commands';
+import { commandContinuationPrefixes, commandCopyText, literalPromptParts } from './commands';
+import { promptWithoutSeparator } from './terminal-prompt';
 import { terminalContinuationMatcher } from './terminal-continuation';
 import { languages, type LanguageDefinition } from './languages';
 import { COLOR_MODES, shouldShowHeader, type FoldState, type MottoSettings } from './settings';
@@ -144,9 +145,11 @@ export function createHeader(
       field.title = value;
     };
     if (terminal.promptText) {
-      const field = context.createSpan();
-      field.className = 'motto-command-prompt-context';
-      field.textContent = terminal.promptText;
+      const literal = context.createSpan({ cls: 'motto-command-prompt-context' });
+      for (const { field, text } of literalPromptParts(promptWithoutSeparator(terminal.promptText), terminal.promptFields)) {
+        if (field) literal.createSpan({ cls: `motto-command-${field}` }).textContent = text;
+        else literal.append(text);
+      }
     } else {
       append('user');
       if (terminal.user && terminal.host) context.append('@');

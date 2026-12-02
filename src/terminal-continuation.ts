@@ -39,5 +39,5 @@ export function terminalContinuationMatcher(
 }
 
 export function continuationPadding(prompt: string): string {
-  return prompt ? ' '.repeat(Array.from(prompt).length + 1) : '';
+  return ' '.repeat(Array.from(prompt).length);
 }

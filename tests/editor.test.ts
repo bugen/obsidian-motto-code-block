@@ -253,9 +253,9 @@ describe('live preview headers', () => {
   it('keeps adjacent commands separate while preserving inline prompts and output controls', () => {
     const doc = [
       'Intro', '',
-      '```bash cmd prompt:"demo@server:~" prompt-display:inline', 'pwd', '```',
+      '```bash cmd prompt:"demo@server:~$" prompt-display:inline', 'pwd', '```',
       '```ansi', '/home/demo', '```',
-      '```bash cmd prompt:"demo@server:~/work" prompt-display:inline title:Files', 'ls', '```',
+      '```bash cmd prompt:"demo@server:~/work$" prompt-display:inline title:Files', 'ls', '```',
       '', '```bash cmd', 'date', '```',
     ].join('\n');
     const { view } = fixture(true, doc);
@@ -267,7 +267,7 @@ describe('live preview headers', () => {
     const sourceLines = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
     const initialLines = sourceLines();
     expect(initialLines.filter((line) => line === '```')).toHaveLength(3);
-    expect(initialLines).toContain('```bash cmd prompt:"demo@server:~/work" prompt-display:inline title:Files');
+    expect(initialLines).toContain('```bash cmd prompt:"demo@server:~/work$" prompt-display:inline title:Files');
     view.dispatch({ selection: { anchor: doc.indexOf('\nls') + 1 } });
     expect(sourceLines()).toEqual(initialLines);
 
@@ -367,8 +367,8 @@ describe('live preview headers', () => {
   });
 
   it('keeps temporary prompts on existing blocks through edits and session splits and merges', () => {
-    const first = '```sh cmd prompt:demo prompt-display:inline\npwd\n```';
-    const second = '```sh cmd prompt:demo prompt-display:inline\ndate\n```';
+    const first = '```sh cmd user:demo prompt-display:inline\npwd\n```';
+    const second = '```sh cmd user:demo prompt-display:inline\ndate\n```';
     const { view, mount } = fixture(true, `${first}\n${second}`);
     const split = mount().view;
     const prompts = (editor = view) => [...editor.dom.querySelectorAll('.motto-command-prompt')].map((node) => node.textContent);
@@ -377,7 +377,7 @@ describe('live preview headers', () => {
     expect(prompts(split)).toEqual(['demo$', 'demo$']);
     expect(view.state.doc.toString()).toBe(`${first}\n${second}`);
     const opening = first.indexOf('\n');
-    view.dispatch({ changes: { from: 0, to: opening, insert: '```SH cmd prompt:demo prompt-display:inline' } });
+    view.dispatch({ changes: { from: 0, to: opening, insert: '```SH cmd user:demo prompt-display:inline' } });
     expect(prompts()).toEqual(['$', '$']);
     view.dispatch({ changes: { from: first.length + 1, insert: '\n' } });
     expect(view.dom.querySelector('.motto-session-menu')).toBeNull();
@@ -396,9 +396,9 @@ describe('live preview headers', () => {
   });
 
   it('applies the pencil to only the session fences in a single undoable Markdown change', () => {
-    const first = '> ~~~sh cmd title:"Literal prompt-display:hide" prompt:demo prompt-display = \'hide\'';
-    const second = '> ```sh cmd prompt:demo prompt-display:inline prompt-display:hide';
-    const outside = '```sh cmd prompt:demo prompt-display:hide\nid\n```';
+    const first = '> ~~~sh cmd title:"Literal prompt-display:hide" user:demo prompt-display = \'hide\'';
+    const second = '> ```sh cmd user:demo prompt-display:inline prompt-display:hide';
+    const outside = '```sh cmd user:demo prompt-display:hide\nid\n```';
     const doc = [first, '> pwd', '> ~~~', '> ```ansi', '> result', '> ```', second, '> ls', '> ```', '', outside].join('\n');
     const { view } = fixture(true, doc);
     const edits: string[] = [];
@@ -589,9 +589,9 @@ describe('live preview headers', () => {
 
   it('keeps continuation lines and empty commands in the same inline prompt layout', async () => {
     const doc = [
-      'Intro', '', '```sh cmd prompt-text:"dev@server:~$" prompt-display:inline',
+      'Intro', '', '```sh cmd prompt:"dev@server:~$" prompt-display:inline',
       'printf \\', '  test', '```',
-      '```sh cmd prompt-text:"dev@server:~/work$" prompt-display:inline', '```',
+      '```sh cmd prompt:"dev@server:~/work$" prompt-display:inline', '```',
       '```plaintext', 'logout', '```',
     ].join('\n');
     const { view } = fixture(true, doc);
@@ -615,7 +615,7 @@ describe('live preview headers', () => {
   });
 
   it('updates prompt colors when field metadata changes without changing the displayed text', () => {
-    const literal = 'prompt-text:"dev@server:repo$"';
+    const literal = 'pmt:"dev@server:repo$"';
     const doc = `\`\`\`sh cmd ${literal} prompt-display:inline\npwd\n\`\`\``;
     const { view } = fixture(true, doc);
     const context = () => view.contentDOM.querySelector('.motto-command-prompt-context')!;
@@ -623,7 +623,7 @@ describe('live preview headers', () => {
     expect(context().children).toHaveLength(0);
 
     const from = doc.indexOf(literal);
-    view.dispatch({ changes: { from, to: from + literal.length, insert: 'prompt:"dev@server:repo"' } });
+    view.dispatch({ changes: { from, to: from + literal.length, insert: 'user:dev host:server cwd:repo' } });
     expect(context().textContent).toBe('dev@server:repo');
     expect(context().querySelector('.motto-command-prompt-user')?.textContent).toBe('dev');
     expect(context().querySelector('.motto-command-prompt-host')?.textContent).toBe('server');
@@ -1324,9 +1324,9 @@ describe('live preview headers', () => {
 
   it.each([
     ['user:root host:server cwd:/srv/app', 'root@server:/srv/app'],
-    ['prompt:"root@server:/srv/app"', 'root@server:/srv/app'],
-    ['prompt:"root"', 'root'],
-    ['prompt:"root@server"', 'root@server'],
+    ['user:root host:server cwd:/srv/app', 'root@server:/srv/app'],
+    ['user:root', 'root'],
+    ['user:root host:server', 'root@server'],
   ])('keeps commands editable and preserves copies and toggle focus with %s', (metadata, contextText) => {
     const commands = 'pwd\nprintf \\\n  "hello"';
     const output = '\x1b[32mUNIQUE OUTPUT\x1b[0m';
@@ -1503,7 +1503,7 @@ describe('live preview headers', () => {
   });
 
   it('supports empty headerless commands and restores ordinary rendering when disabled', () => {
-    const doc = 'Intro\n\n```sh cmd prompt-text:"(PROD) [demo@node ~]$" prompt-display:hide\n```\n```ansi\nlogout\n```';
+    const doc = 'Intro\n\n```sh cmd pmt:"(PROD) [demo@node ~]$" prompt-display:hide\n```\n```ansi\nlogout\n```';
     const { view, updateSettings } = fixture(true, doc);
     expect(view.dom.querySelector('.motto-header, .motto-terminal-icon')).toBeNull();
     const prompt = view.dom.querySelector('.motto-command-empty-line .motto-command-prompt');
@@ -1538,7 +1538,7 @@ describe('live preview headers', () => {
   it.each([
     ['', false], ['', true], ['> ', false], ['> ', true], ['  ', false], ['  ', true],
   ] as const)('opens an editable line inside the empty command fence (%j prefix, existing body=%s)', (prefix, hasBody) => {
-    const info = `${prefix}\`\`\`bash cmd prompt-text:"demo@node:~$" prompt-display:hide`;
+    const info = `${prefix}\`\`\`bash cmd prompt:"demo@node:~$" prompt-display:hide`;
     const body = hasBody ? `${prefix}\n` : '';
     const command = `${info}\n${body}${prefix}\`\`\``;
     const intro = prefix === '  ' ? 'Intro\n\n- Item\n' : 'Intro\n\n';

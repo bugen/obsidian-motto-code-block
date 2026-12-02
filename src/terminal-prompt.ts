@@ -1,12 +1,21 @@
-import type { TerminalContext } from './codeblock';
-
 type Marker = '$' | '#' | '>' | '%';
+type PromptField = 'user' | 'host' | 'cwd';
+const promptFields = ['user', 'host', 'cwd'] as const;
+
+export interface PromptFieldRange {
+  field: PromptField;
+  from: number;
+  to: number;
+}
+
+type PromptMetadata = Partial<Record<PromptField, string>>;
 
 export interface TranscriptPrompt {
   text: string;
+  separator: string;
   language: 'sh' | 'powershell';
   marker: Marker;
-  context?: TerminalContext;
+  context?: PromptMetadata;
 }
 
 export type TranscriptShellMode = 'shell' | 'powershell';
@@ -31,9 +40,9 @@ const comparisonLimit = 1_000_000;
 const decoration = '(?:\\([^()\\s]{1,48}\\)|\\[[^\\[\\]\\s]{1,48}\\]|<[^<>\\s]{1,48}>)';
 const leadingDecorations = new RegExp(`^(?:${decoration}[ \\t]+){1,3}`);
 const decorationOnly = new RegExp(`^[ \\t]*(?:${decoration}[ \\t]*){0,3}$`);
-const bashPrompt = /^([\w.-]+)@([\w.-]+):((?:~|\/)[^$#]*?)([$#])(?=[ \t]|$)/;
-const powerShellPrompt = /^[Pp][Ss][ \t]+((?:[A-Za-z]:[\\/]|\\\\)[^>]*?)>(?=[ \t]|$)/;
-const bareBashPrompt = /^([$#])(?=[ \t]|$)/;
+const bashPrompt = new RegExp(String.raw`^(?<user>[\w.-]+)@(?<host>[\w.-]+):(?<cwd>(?:~|/)[^$#]*?)[$#](?=[ \t]|$)`, 'du');
+const powerShellPrompt = new RegExp(String.raw`^[Pp][Ss][ \t]+(?<cwd>(?:[A-Za-z]:[\\/]|\\\\)[^>]*?)>(?=[ \t]|$)`, 'du');
+const barePrompt = /^[$#>%](?=[ \t]|$)/;
 const fallbackPrompt: Record<TranscriptShellMode, RegExp> = {
   shell: /^(?![ \t])[^$#>]*[$#>](?=[ \t]|$)/,
   powershell: /^(?![ \t])[^>]*>(?=[ \t]|$)/,
@@ -46,14 +55,16 @@ export const DEFAULT_TERMINAL_PROMPT_PATTERNS: readonly Readonly<TerminalPromptP
   { id: 'bash-user-host', name: 'Bash: user@host:~/work$', enabled: true,
     source: `^${optionalDecorations}${bashPrompt.source.slice(1)}` },
   { id: 'bash-bracketed', name: 'Bash: [user@host work]$', enabled: true,
-    source: String.raw`^${optionalDecorations}\[[\w.-]+@[\w.-]+[ \t]+[^\]\r\n]+\][$#](?=[ \t]|$)` },
+    source: String.raw`^${optionalDecorations}\[(?<user>[\w.-]+)@(?<host>[\w.-]+)[ \t]+(?<cwd>[^\]\r\n]+)\][$#](?=[ \t]|$)` },
   { id: 'bash-version', name: 'Bash: bash-5.2$', enabled: true,
-    source: String.raw`^${optionalDecorations}bash-\d+(?:\.\d+)+[$#](?=[ \t]|$)` },
+    source: String.raw`^${optionalDecorations}bash-(?<version>\d+(?:\.\d+)+)[$#](?=[ \t]|$)` },
   { id: 'zsh-macos', name: 'Zsh (macOS): user@host work %', enabled: true,
-    source: String.raw`^${optionalDecorations}[\w.-]+@[\w.-]+[ \t]+[^% \t][^%\r\n]*?[ \t]+%(?=[ \t]|$)` },
+    source: String.raw`^${optionalDecorations}(?<user>[\w.-]+)@(?<host>[\w.-]+)[ \t]+(?<cwd>[^% \t][^%\r\n]*?)[ \t]+%(?=[ \t]|$)` },
   { id: 'zsh-host', name: 'Zsh: host%', enabled: true,
-    source: String.raw`^${optionalDecorations}[A-Za-z_][\w.-]*%(?=[ \t]|$)` },
+    source: String.raw`^${optionalDecorations}(?<host>[A-Za-z_][\w.-]*)%(?=[ \t]|$)` },
   { id: 'powershell-path', name: 'PowerShell: PS C:\\work>', enabled: true, source: powerShellPrompt.source },
+  { id: 'fish-default', name: 'Fish: user@host ~/work >', enabled: true,
+    source: String.raw`^${optionalDecorations}(?<user>[\w.-]+)@(?<host>[\w.-]+)[ \t]+(?<cwd>[~/](?:(?![$#>%](?=[ \t]|$))[^\r\n])*?)(?:[ \t]+\((?:[^()\r\n]|\([^()\r\n]*\))*\))?(?:[ \t]+\[[A-Z0-9_]+(?:\|[A-Z0-9_]+)*\](?:[ \t]+\d+)?)?[ \t]*[>#](?=[ \t]|$)` },
 ];
 
 export function compilePromptPatterns(sources: readonly string[]): { patterns: RegExp[]; invalid: number[] } {
@@ -62,7 +73,7 @@ export function compilePromptPatterns(sources: readonly string[]): { patterns: R
   for (const [index, source] of sources.entries()) {
     if (!source.trim()) continue;
     try {
-      patterns.push(new RegExp(`^(?:${source})`, 'u'));
+      patterns.push(new RegExp(`^(?:${source})`, 'du'));
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       invalid.push(index + 1);
@@ -71,27 +82,64 @@ export function compilePromptPatterns(sources: readonly string[]): { patterns: R
   return { patterns, invalid };
 }
 
+const compiledPatterns = new WeakMap<readonly TerminalPromptPattern[], ReturnType<typeof compilePromptPatterns>>();
+
+export function configuredPromptPatterns(settings: readonly TerminalPromptPattern[]): ReturnType<typeof compilePromptPatterns> {
+  const cached = compiledPatterns.get(settings);
+  if (cached) return cached;
+  const compiled = compilePromptPatterns(settings.map(({ source, enabled }) => enabled ? source : ''));
+  compiledPatterns.set(settings, compiled);
+  return compiled;
+}
+
 function isMarker(value: string | undefined): value is Marker {
   return value === '$' || value === '#' || value === '>' || value === '%';
 }
 
-export function literalPromptContext(text: string): TerminalContext | undefined {
-  const core = text.replace(leadingDecorations, '');
-  const bash = bashPrompt.exec(core);
-  if (bash?.[0] === core) return { user: bash[1]!, host: bash[2]!, cwd: bash[3]! };
-  const powershell = powerShellPrompt.exec(core);
-  if (powershell?.[0] === core) return { cwd: powershell[1]! };
+export function promptWithoutSeparator(prompt: string): string {
+  return prompt.replace(/[ \t]+$/u, '');
 }
 
-function matchPrompt(line: string, end: number, mode: TranscriptShellMode): PromptMatch | undefined {
+export function isLiteralPrompt(prompt: string): boolean {
+  return endMarker.test(promptWithoutSeparator(prompt));
+}
+
+function captureRanges(match: RegExpExecArray): PromptFieldRange[] {
+  const groups = match.indices?.groups;
+  return promptFields.flatMap((field) => {
+    const range = groups?.[field];
+    return range && range[0] >= 0 && range[1] > range[0] && range[1] < match[0].length
+      ? [{ field, from: range[0], to: range[1] }] : [];
+  }).sort((a, b) => a.from - b.from);
+}
+
+export function promptMetadata(text: string, ranges: readonly PromptFieldRange[]): PromptMetadata {
+  const metadata: PromptMetadata = {};
+  for (const { field, from, to } of ranges) metadata[field] = text.slice(from, to);
+  return metadata;
+}
+
+export function literalPromptFields(text: string, patterns: readonly RegExp[]): PromptFieldRange[] {
+  if (text.length > promptLimit) return [];
+  for (const pattern of patterns) {
+    const match = pattern.exec(text);
+    if (match?.index === 0 && match[0] === text) return captureRanges(match);
+  }
+  return [];
+}
+
+function matchPrompt(
+  line: string, end: number, mode: TranscriptShellMode, fields: readonly PromptFieldRange[] = [],
+): PromptMatch | undefined {
   const marker = line[end - 1];
   if (!isMarker(marker) || (end < line.length && line[end] !== ' ' && line[end] !== '\t')) return;
   const text = line.slice(0, end);
-  const context = literalPromptContext(text);
+  const separator = line.slice(end, end + 1);
+  const context = fields.length ? promptMetadata(text, fields) : undefined;
   const language = mode === 'powershell' ? 'powershell' : 'sh';
   return {
-    prompt: { text, marker, language, ...(context ? { context } : {}) },
-    command: line.slice(end === line.length ? end : end + 1),
+    prompt: { text, separator, marker, language, ...(context ? { context } : {}) },
+    command: line.slice(end + separator.length),
   };
 }
 
@@ -151,7 +199,9 @@ export function createPromptDetector(patterns: readonly RegExp[] = [], mode: Tra
   return (line, reference) => {
     if (reference && line.startsWith(reference.text)) {
       const exact = matchPrompt(line, reference.text.length, mode);
-      if (exact && supportsMode(exact)) return exact;
+      if (exact && supportsMode(exact)) {
+        return reference.context ? { ...exact, prompt: { ...exact.prompt, context: reference.context } } : exact;
+      }
     }
     const sample = line.slice(0, promptLimit + 1);
     if (!markerBoundary.test(sample)) return;
@@ -159,17 +209,23 @@ export function createPromptDetector(patterns: readonly RegExp[] = [], mode: Tra
     for (const pattern of patterns) {
       const match = pattern.exec(sample);
       if (match?.index === 0 && endMarker.test(match[0]) && match[0].length <= promptLimit) {
-        const result = matchPrompt(line, match[0].length, mode);
+        if (reference && match[0].length === 1) continue;
+        const result = matchPrompt(line, match[0].length, mode, captureRanges(match));
         if (result && supportsMode(result)) return result;
         if (result) incompatiblePrompt = true;
       }
     }
     if (incompatiblePrompt) return;
+    if (barePrompt.test(sample)) {
+      const bare = !reference && matchPrompt(line, 1, mode);
+      return bare && supportsMode(bare) ? bare : undefined;
+    }
     const offset = leadingDecorations.exec(sample)?.[0].length ?? 0;
     const core = sample.slice(offset);
-    const standard = bashPrompt.exec(core) ?? powerShellPrompt.exec(core) ?? bareBashPrompt.exec(core);
+    const standard = bashPrompt.exec(core) ?? powerShellPrompt.exec(core);
     if (standard) {
-      const result = matchPrompt(line, offset + standard[0].length, mode);
+      const result = matchPrompt(line, offset + standard[0].length, mode,
+        captureRanges(standard).map(({ field, from, to }) => ({ field, from: from + offset, to: to + offset })));
       if (result) {
         // A recognized prompt outweighs markers inside its command.
         if (!supportsMode(result)) return;
