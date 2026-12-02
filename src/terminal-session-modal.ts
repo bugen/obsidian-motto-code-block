@@ -1,6 +1,7 @@
 import { Component, MarkdownRenderer, Modal, setIcon, setTooltip, type App } from 'obsidian';
 import { ansiText, createAnsiRenderer } from './ansi';
 import { parseCodeBlocks } from './codeblock';
+import { createFragment } from './dom';
 import { ReadingHeaders } from './reading';
 import { EDIT_SESSION_BOUNDARIES_LABEL } from './session-menu';
 import type { MottoSettings } from './settings';
@@ -174,7 +175,7 @@ export class TerminalSessionModal extends Modal {
     const renderRows = (focusLine?: number, focusAction = 'type') => {
       dismissPrompt();
       const scroll = edit.scrollTop;
-      const rows = edit.ownerDocument.createDocumentFragment();
+      const rows = createFragment(edit.ownerDocument);
       const renderAnsiLine = createAnsiRenderer(edit.ownerDocument);
       const rowButton = (parent: HTMLElement, text: string, label: string, action: string,
         run: () => void, disabled = false, icon?: string) => {
