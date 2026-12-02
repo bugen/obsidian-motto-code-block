@@ -45,7 +45,8 @@ it.each(['\n', '\r\n'])('preserves untouched fences and separates a newly expose
   const replacement = noteSessionReplacement(note, from, to, draft, DEFAULT_SETTINGS);
   const updated = note.slice(0, from) + replacement + note.slice(to);
   expect(updated).toBe(`Before\n\n${draft}\n\n\`\`\`ansi\nunrelated\n\`\`\`\n\nAfter`.replaceAll('\n', newline));
-  expect(parseCodeBlocks(updated).blocks.at(-1)?.commandFrom).toBeUndefined();
+  const updatedBlocks = parseCodeBlocks(updated).blocks;
+  expect(updatedBlocks[updatedBlocks.length - 1]?.commandFrom).toBeUndefined();
 });
 
 it('rejects nested fences and preserves an invalid manual cut in preview text', () => {
