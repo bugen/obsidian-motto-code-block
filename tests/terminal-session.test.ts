@@ -33,7 +33,7 @@ it.each(['\n', '\r\n'])('preserves untouched fences and separates a newly expose
   const rawOutput = '\x1b[32mfirst\x1b[0m';
   const untouched = `~~~~bash cmd multi title:"unchanged" prompt:demo$ prompt-display:inline\npwd\n~~~~\n` +
     `~~~ansi encoding:raw fold\n${rawOutput}\n~~~`;
-  const remaining = '```sh cmd multi title:Last\nls\n```\n```plaintext\nlisted\n```';
+  const remaining = '```sh cmd --multi title:Last\nls\n```\n```plaintext\nlisted\n```';
   const note = `Before\n\n${untouched}\n${remaining}\n\`\`\`ansi\nunrelated\n\`\`\`\n\nAfter`.replaceAll('\n', newline);
   const { blocks } = parseCodeBlocks(note);
   const editable = sessionForNote(note, blocks.filter(({ terminal }) => terminal?.sessionFrom !== undefined))!;
@@ -73,11 +73,11 @@ it('round-trips the original prompt separator and leading command whitespace whe
   expect(formatTerminalSession(session)).toContain('```plaintext\n$\t  ls\n```');
 });
 
-it('keeps explicit fields when a prompt alias is replaced by a corrected boundary', () => {
-  const note = '```sh cmd pmt:"old$ " host:explicit cwd:/work\nnew$ pwd\n```';
+it.each(['pmt:"old$ "', '-p "old$ "', '--prompt="old$ "'])('keeps explicit fields when %s is replaced by a corrected boundary', (prompt) => {
+  const note = `\`\`\`sh cmd ${prompt} --host=explicit -d /work\nnew$ pwd\n\`\`\``;
   const { session } = sessionForNote(note, parseCodeBlocks(note).blocks)!;
   expect(session.lines[0]).toBe('old$ new$ pwd');
   session.ranges[0]!.promptLength = 'old$ new$ '.length;
   const markdown = formatTerminalSession(session);
-  expect(markdown).toBe('```sh cmd host:explicit cwd:/work prompt:"old$ new$ "\npwd\n```');
+  expect(markdown).toBe('```sh cmd --host=explicit -d /work prompt:"old$ new$ "\npwd\n```');
 });

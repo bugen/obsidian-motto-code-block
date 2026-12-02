@@ -76,6 +76,21 @@ const valueOptions = new Map([
   ['user', 'user'], ['host', 'host'], ['cwd', 'cwd'],
   ['directory', 'cwd'], ['dir', 'cwd'], ['wd', 'cwd'], ['pwd', 'cwd'],
 ]);
+const cliOptions = new Map([
+  ['-u', 'user'], ['--user', 'user'], ['-h', 'host'], ['--host', 'host'],
+  ['-d', 'cwd'], ['--cwd', 'cwd'], ['-p', 'prompt'], ['--prompt', 'prompt'],
+  ['-s', 'prompt-display'], ['--prompt-display', 'prompt-display'], ['-m', 'multi'], ['--multi', 'multi'],
+]);
+
+interface InfoOption {
+  key: string;
+  alias?: string;
+  space: number;
+  from: number;
+  to: number;
+  value?: string;
+  unclosed?: boolean;
+}
 
 export interface Diagnostic {
   line: number;
@@ -90,7 +105,8 @@ function infoLanguage(info: string): { language: string; optionsFrom: number } {
   return { language, optionsFrom: info.length - trimmed.length + (language ? languageMatch![0].length : 0) };
 }
 
-function* infoOptions(info: string, index: number, hippo = false) {
+function* infoOptions(info: string, index: number, hippo = false, allowCli = true): Generator<InfoOption> {
+  let cli = false;
   while (index < info.length) {
     const space = index;
     while (index < info.length && /\s/.test(info[index]!)) index++;
@@ -98,19 +114,40 @@ function* infoOptions(info: string, index: number, hippo = false) {
     const from = index;
     while (index < info.length && !/[\s:=]/.test(info[index]!)) index++;
     const keyEnd = index;
-    const key = info.slice(from, keyEnd).toLowerCase();
+    const name = info.slice(from, keyEnd).toLowerCase();
+    const canonical = cli && space < from ? cliOptions.get(name) : undefined;
+    const key = canonical ?? name;
+    const option = { key, space, from, ...(canonical ? { alias: name } : {}) };
     while (index < info.length && /\s/.test(info[index]!)) index++;
-    if (info[index] !== ':' && info[index] !== '=') {
+    const next = info[index];
+    const assigned = next === ':' || next === '=';
+    const cliValue = canonical !== undefined && key !== 'multi';
+    let valueFrom: number | undefined;
+    if (!cliValue) {
+      if (assigned) valueFrom = index + 1;
+    } else if (name.startsWith('--')) {
+      if (info[keyEnd] === '=') valueFrom = keyEnd + 1;
+    } else if (index > keyEnd && next !== undefined && !/^[-:=]/.test(next)) {
+      valueFrom = index;
+    }
+    if (valueFrom === undefined) {
+      if (allowCli && !assigned && (key === 'cmd' || key === 'command')) cli = true;
       index = keyEnd;
-      yield { key, space, from, to: keyEnd, value: undefined, unclosed: false };
+      yield { ...option, to: index };
       continue;
     }
-    index++;
-    const separatorEnd = index;
-    while (index < info.length && /\s/.test(info[index]!)) index++;
-    if (hippo && farmOptionNames.has(key) && index > separatorEnd && /^[^\s:=]+[=:]/.test(info.slice(index))) {
-      yield { key, space, from, to: separatorEnd, value: undefined, unclosed: false };
-      continue;
+    index = valueFrom;
+    if (cliValue) {
+      if (index === info.length || /\s/.test(info[index]!)) {
+        yield { ...option, to: index };
+        continue;
+      }
+    } else {
+      while (index < info.length && /\s/.test(info[index]!)) index++;
+      if (hippo && farmOptionNames.has(key) && index > valueFrom && /^[^\s:=]+[=:]/.test(info.slice(index))) {
+        yield { ...option, to: valueFrom };
+        continue;
+      }
     }
     const quote = info[index];
     let value = '';
@@ -123,7 +160,7 @@ function* infoOptions(info: string, index: number, hippo = false) {
         } else value += char;
       }
       if (info[index] !== quote) {
-        yield { key, space, from, to: index, value, unclosed: true };
+        yield { ...option, to: index, value, unclosed: true };
         break;
       }
       index++;
@@ -134,7 +171,7 @@ function* infoOptions(info: string, index: number, hippo = false) {
       else while (index < info.length && !/\s/.test(info[index]!)) index++;
       value = info.slice(valueStart, index);
     }
-    yield { key, space, from, to: index, value, unclosed: false };
+    yield { ...option, to: index, value };
   }
 }
 
@@ -142,17 +179,20 @@ export function updatePromptDisplayInfo(info: string, mode: 'hide' | 'inline' | 
   const options = [...infoOptions(info, infoLanguage(info).optionsFrom)];
   if (options.some(({ unclosed }) => unclosed)) return;
   const displays = options.filter(({ key }) => key === 'prompt-display');
+  const displayOption = (alias?: string) =>
+    `${alias ?? 'prompt-display'}${alias === '-s' ? ' ' : alias ? '=' : ':'}${mode}`;
   if (mode !== 'header' && displays.length === 0) {
     const end = info.trimEnd().length;
-    return `${info.slice(0, end)} prompt-display:${mode}${info.slice(end)}`;
+    const alias = options.some((option) => option.alias) ? '--prompt-display' : undefined;
+    return `${info.slice(0, end)} ${displayOption(alias)}${info.slice(end)}`;
   }
   let edited = info;
   for (let index = displays.length - 1; index >= 0; index--) {
-    const { space, from, to, value } = displays[index]!;
+    const { alias, space, from, to, value } = displays[index]!;
     const adjacent = to < edited.length && !/\s/.test(edited[to]!);
     if (index === 0 && mode !== 'header') {
       if (value?.toLowerCase() !== mode) {
-        edited = `${edited.slice(0, from)}prompt-display:${mode}${adjacent ? ' ' : ''}${edited.slice(to)}`;
+        edited = `${edited.slice(0, from)}${displayOption(alias)}${adjacent ? ' ' : ''}${edited.slice(to)}`;
       }
     } else {
       edited = edited.slice(0, adjacent ? from : space) + edited.slice(to);
@@ -172,7 +212,10 @@ export function withoutTerminalCommandOptions(info: string, prompt: boolean, rem
   return info.trimEnd();
 }
 
-export function parseInfo(info: string, patterns = configuredPromptPatterns(DEFAULT_SETTINGS.terminalPromptPatterns).patterns): {
+export function parseInfo(
+  info: string, patterns = configuredPromptPatterns(DEFAULT_SETTINGS.terminalPromptPatterns).patterns,
+  isCommandLanguage = (language: string) => DEFAULT_SETTINGS.commandLanguages.includes(language),
+): {
   language: string; title: string; hasParameters: boolean;
   exclude?: boolean;
   explicitCommand?: true;
@@ -195,7 +238,7 @@ export function parseInfo(info: string, patterns = configuredPromptPatterns(DEFA
   let exclude = false;
   let hippoBig = false;
   let farm = false;
-  for (const { key, value, unclosed } of infoOptions(info, optionsFrom, language === 'hippo')) {
+  for (const { key, alias, value, unclosed } of infoOptions(info, optionsFrom, language === 'hippo', isCommandLanguage(language))) {
     if (language === 'hippo' && farmOptionNames.has(key)) {
       farmValues.set(key, unclosed ? undefined : value?.trim().toLowerCase());
       continue;
@@ -218,12 +261,13 @@ export function parseInfo(info: string, patterns = configuredPromptPatterns(DEFA
       else if (key === 'exclude') exclude = true;
       else if (key === 'big' && language === 'hippo') hippoBig = true;
       else if (key === 'farm' && language === 'hippo') farm = true;
-      else if (key === 'prompt-display') diagnostics.push('The "prompt-display" option requires "inline" or "hide".');
+      else if (key === 'prompt-display') diagnostics.push(`The "${alias ?? key}" option requires "inline" or "hide".`);
       else if (valueKey === 'encoding') diagnostics.push('The "encoding" option requires "raw".');
+      else if (alias) diagnostics.push(`The "${alias}" option requires a value.`);
       continue;
     }
     if (unclosed) {
-      diagnostics.push(`Unclosed quote in "${key}" option.`);
+      diagnostics.push(`Unclosed quote in "${alias ?? key}" option.`);
       break;
     }
     if (valueKey !== undefined) values.set(valueKey, value);
@@ -234,7 +278,7 @@ export function parseInfo(info: string, patterns = configuredPromptPatterns(DEFA
         previewLines = count;
       } else diagnostics.push(`Invalid "${key}" line count. Use a positive whole number.`);
     } else if (key === 'fold' || key === 'cmd' || key === 'command' || key === 'exclude' || key === 'multi') {
-      diagnostics.push(`The "${key}" option does not take a value.`);
+      diagnostics.push(`The "${alias ?? key}" option does not take a value.`);
     }
   }
   const headerStyle = values.get('header-style')?.toLowerCase();
@@ -341,7 +385,7 @@ export function parseCodeBlocks(
       if (ref.name !== 'FencedCode') return;
       const node = ref.node;
       const infoNode = node.getChild('CodeInfo');
-      const info = parseInfo(infoNode ? source.slice(base + infoNode.from, base + infoNode.to) : '', patterns);
+      const info = parseInfo(infoNode ? source.slice(base + infoNode.from, base + infoNode.to) : '', patterns, isCommandLanguage);
       const startLine = lineAt(starts, base + node.from);
       const endLine = lineAt(starts, base + node.to);
       const closed = node.getChildren('CodeMark').length > 1;

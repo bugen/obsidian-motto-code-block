@@ -118,7 +118,7 @@ Use `prompt` (short form `pmt`) to display a prompt exactly as written, such as 
 ### Multiple commands in a command block
 
 ````markdown
-```bash cmd multi title:"Create logical volumes" user:bugen host:server cwd:/home/bugen expand
+```bash cmd -m -u bugen -h server -d /home/bugen title:"Create logical volumes"  expand
 sudo pvcreate /dev/sda3
 sudo vgcreate vg01 /dev/sda3
 sudo lvcreate -L 100G -n myvol01 vg01
@@ -134,9 +134,12 @@ sudo lvs
 
 ![Command Block with multiple commands](./screenshots/command_block_lvs.png)
 
-Add `multi` to the opening fence and start each command on a new line. A trailing backslash (or a backtick in PowerShell) continues the command on the next line. Each command gets its own prompt and copy button. Add `multi` to older blocks that relied on automatic splitting.
+> [!TIP]
+> The example uses [CLI-style options](#cli-style-options) after `cmd`: `-m` is shorthand for `multi`, and `-u`, `-h`, and `-d` set the prompt's user, host, and working directory. You can mix these with regular options such as `title` and `expand`.
 
-Only the last command (`sudo lvs` in this example) can have paired output. To give commands separate outputs, use a [Session of Command Blocks](#session-of-command-blocks).
+Use `cmd -m` or `cmd multi` in the opening fence to write multiple commands in one block. Each line starts a new command unless the previous line ends with an unescaped backslash (or backtick in PowerShell). Each command gets its own copy button.
+
+Only the last command (`sudo lvs` in this example) can be paired with an output block. To give commands separate outputs, use a [Session of Command Blocks](#session-of-command-blocks).
 
 ### Multiline commands
 
@@ -300,6 +303,19 @@ Use these options with a language listed in **Command languages**.
 | `prompt-display:hide` | Show only the prompt symbol. Hover over it to see the full prompt. |
 
 Omit `prompt-display` to show prompt details in the header when the header is visible.
+
+#### CLI-style options
+
+After `cmd` or `command`, you can also use these CLI-style aliases. Use `--name=value` for long options and `-x value` for short options that take a value. You can mix them with the options above.
+
+| Long form | Short form |
+| --- | --- |
+| `--user=alice` | `-u alice` |
+| `--host=server` | `-h server` |
+| `--cwd="~/my work"` | `-d "~/my work"` |
+| `--prompt="alice@server:~$"` | `-p "alice@server:~$"` |
+| `--prompt-display=inline` or `--prompt-display=hide` | `-s inline` or `-s hide` |
+| `--multi` | `-m` |
 
 ## Obsidian commands
 

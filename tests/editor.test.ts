@@ -397,7 +397,7 @@ describe('live preview headers', () => {
 
   it('applies the pencil to only the session fences in a single undoable Markdown change', () => {
     const first = '> ~~~sh cmd title:"Literal prompt-display:hide" user:demo prompt-display = \'hide\'';
-    const second = '> ```sh cmd user:demo prompt-display:inline prompt-display:hide';
+    const second = '> ```sh command -u demo -s hide --prompt-display=hide';
     const outside = '```sh cmd user:demo prompt-display:hide\nid\n```';
     const doc = [first, '> pwd', '> ~~~', '> ```ansi', '> result', '> ```', second, '> ls', '> ```', '', outside].join('\n');
     const { view } = fixture(true, doc);
@@ -421,13 +421,13 @@ describe('live preview headers', () => {
         .querySelector<HTMLButtonElement>('[aria-label="Write to all grouped blocks"]')!.click();
     };
     apply('Inline');
-    const inline = doc.replace("prompt-display = 'hide'", 'prompt-display:inline').replace('prompt-display:inline prompt-display:hide', 'prompt-display:inline');
+    const inline = doc.replace("prompt-display = 'hide'", 'prompt-display:inline').replace('-s hide --prompt-display=hide', '-s inline');
     expect(view.state.doc.toString()).toBe(inline);
     expect(edits).toEqual([doc]);
     expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('result');
     apply('Header');
     expect(view.state.doc.toString()).toBe(inline
-      .replace(/(> ~~~[^\n]+|> ```sh[^\n]+) prompt-display:inline/g, '$1'));
+      .replace(/(> ~~~[^\n]+|> ```sh[^\n]+) (?:prompt-display:inline|-s inline)/g, '$1'));
     expect(edits).toEqual([doc, inline]);
     expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe('result');
   });

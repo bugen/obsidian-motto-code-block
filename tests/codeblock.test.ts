@@ -179,6 +179,42 @@ describe('command blocks', () => {
     ]);
   });
 
+  it.each([
+    'sh cmd -u alice -h server -d "/work tree" -p "root@host:~# " -s inline -m',
+    'sh command --user=alice --host=server --cwd="/work tree" --prompt="root@host:~# " --prompt-display=inline --multi',
+  ])('supports Command Block CLI options: %s', (info) => {
+    const { blocks, diagnostics } = parseCodeBlocks(`\`\`\`${info} title:Example\npwd\nls\n\`\`\``);
+    expect(diagnostics).toEqual([]);
+    expect(blocks[0]).toMatchObject({
+      language: 'sh', title: 'Example',
+      terminal: { user: 'alice', host: 'server', cwd: '/work tree', promptText: 'root@host:~# ', promptDisplay: 'inline', multi: true },
+    });
+  });
+
+  it.each([
+    'sh --user=alice -m',
+    'sh -u alice --multi cmd',
+    'sh title:"cmd" -u alice --multi',
+    'sh command:false -u alice --multi',
+    'js cmd -u alice --multi',
+  ])('does not apply CLI aliases without a preceding command marker in a command language: %s', (info) => {
+    const parsed = parseInfo(info);
+    expect(parsed.context?.user).toBeUndefined();
+    expect(parsed.multi).toBeUndefined();
+  });
+
+  it('mixes legacy and CLI values in source order without swallowing flags when a value is missing', () => {
+    const settings = { ...DEFAULT_SETTINGS, commandLanguages: ['dash'] };
+    const { blocks, diagnostics } = parseCodeBlocks(
+      '```dash cmd user:old -u alice -p --host= -s hide --multi\npwd\n```', settings,
+    );
+    expect(blocks[0]?.terminal).toEqual({ user: 'alice', promptDisplay: 'hide', multi: true });
+    expect(diagnostics.map(({ message }) => message)).toEqual([
+      'The "-p" option requires a value.',
+      'The "--host" option requires a value.',
+    ]);
+  });
+
   it('groups only consecutive explicit command blocks at the same Markdown level', () => {
     const command = (text: string) => `\`\`\`bash cmd\n${text}\n\`\`\``;
     const output = '```ansi\nfirst\n\nlast\n```';
