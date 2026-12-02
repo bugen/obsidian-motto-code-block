@@ -1,9 +1,9 @@
 {
   "id": "motto-code-block",
   "name": "Motto Code Block",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "minAppVersion": "1.5.0",
-  "description": "Enhance fenced code blocks (codeblocks) and code snippets with headers, line numbers, and folding. Display shell commands and ANSI output in a terminal-style layout. Paste terminal output directly into Obsidian as organized Markdown.",
+  "description": "Enhance fenced code blocks (codeblocks) and code snippets with headers, line numbers, and folding. Display shell commands and ANSI output in a terminal-style layout. Paste terminal output as organized, editable Markdown.",
   "author": "bugen",
   "authorUrl": "https://github.com/bugen",
   "isDesktopOnly": false
