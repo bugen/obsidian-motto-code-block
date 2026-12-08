@@ -1570,8 +1570,14 @@ describe('live preview headers', () => {
     if (count > 5) {
       expect(output.querySelector('pre')?.style.getPropertyValue('--motto-preview-lines')).toBe('5');
       expect(output.querySelector('.motto-expand-button')?.textContent).toBe('Show all (1 more line)');
+      view.dispatch({ selection: { anchor: 2 } });
+      const selection = view.state.selection;
+      expect(view.hasFocus).toBe(false);
       output.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
       expect(view.dom.querySelector('.motto-partial-codeblock')).toBeNull();
+      expect(view.dom.querySelector('.motto-command-output code')?.textContent).toBe(text);
+      expect(view.state.selection.eq(selection)).toBe(true);
+      expect(view.hasFocus).toBe(false);
       view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
       expect(view.dom.querySelector('.motto-command-output')).toBeNull();
       view.dom.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
@@ -1831,10 +1837,15 @@ describe('live preview headers', () => {
     header().click();
     expect(header().dataset.foldState).toBe('partial');
     expect(view.dom.querySelectorAll('.motto-line-number')).toHaveLength(2);
+    view.dispatch({ selection: { anchor: 1, head: 4 } });
+    const selection = view.state.selection;
+    expect(view.hasFocus).toBe(false);
     view.dom.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
     expect(header().dataset.foldState).toBe('expanded');
     expect(view.dom.querySelector('.motto-preview-end')).toBeNull();
     expect(view.dom.querySelector('.motto-expand-footer, .motto-expand-button')).toBeNull();
+    expect(view.state.selection.eq(selection)).toBe(true);
+    expect(view.hasFocus).toBe(false);
   });
 
   it('uses the default preview length only for unmarked blocks and updates untouched previews', () => {

@@ -226,8 +226,7 @@ class ExpandWidget extends WidgetType {
 
   override toDOM(view: EditorView): HTMLElement {
     return createExpandFooter(view.dom.ownerDocument, this.hiddenLines, () => {
-      dispatchFoldClick(view, this.from, toggleFold.of(this.from));
-      view.focus();
+      view.dispatch({ effects: preserveScroll(view, toggleFold.of(this.from)) });
     });
   }
 }
@@ -506,8 +505,7 @@ class OutputWidget extends WidgetType {
     const document = view.dom.ownerDocument;
     const remove = this.remove;
     const preview = commandOutputPreview(document, this.block, this.preview, () => {
-      dispatchFoldClick(view, this.commandFrom, changeOutput.of({ from: this.commandFrom, action: 'expand' }));
-      view.focus();
+      view.dispatch({ effects: preserveScroll(view, changeOutput.of({ from: this.commandFrom, action: 'expand' })) });
     }, () => { editOutput(view, this.block); }, remove ? () => { remove(view, this.commandFrom, 'output'); } : undefined);
     if (this.toggleWidthClasses) preview.element.classList.add(...this.toggleWidthClasses.split(' '));
     OutputWidget.previews.set(preview.element, preview);
