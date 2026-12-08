@@ -165,7 +165,10 @@ export class ReadingOutputView {
   setOpen(
     open: boolean, preview: number | undefined, expand: () => void,
     backgrounds: MottoSettings['outputBackgrounds'], session?: CommandSessionPosition,
-  ): void {
+  ): boolean {
+    const wasVisible = this.view?.element.hidden === false;
+    const visible = open && !this.pre.hidden;
+    const layoutChanged = visible !== wasVisible || (visible && this.preview !== preview);
     this.expand = expand;
     if (this.view && this.preview !== preview) {
       this.view.destroy();
@@ -181,8 +184,9 @@ export class ReadingOutputView {
       for (const [name, value] of outputBackgroundMixProperties(backgrounds)) this.view.element.style.setProperty(name, value);
       if (session) this.view.element.dataset.commandSession = session;
       else delete this.view.element.dataset.commandSession;
-      this.view.element.hidden = !open || this.pre.hidden;
+      this.view.element.hidden = !visible;
     }
+    return layoutChanged;
   }
 
   destroy(): void {

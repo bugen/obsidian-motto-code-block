@@ -484,6 +484,15 @@ describe('reading mode headers', () => {
     expect(output(firstOutput)).toBeNull();
     expect(output(lastOutput)?.querySelector('.motto-expand-button')?.textContent).toBe('Show all (1 more line)');
     expect(last.section.querySelector('.motto-header')?.getAttribute('data-fold-state')).toBe('expanded');
+
+    last.section.remove();
+    lastOutput.section.remove();
+    renderer.setNoteFolds(pane, context.sourcePath, 'close-outputs');
+    action('Open all outputs');
+    pane.append(last.section, lastOutput.section);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(output(lastOutput)?.textContent).toContain('two');
+    expect(output(lastOutput)?.querySelector('.motto-expand-button')).toBeNull();
   });
 
   it('switches prompts and copies commands without offering boundary edits in Reading view', async () => {
@@ -727,6 +736,94 @@ describe('reading mode headers', () => {
     shell.section.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
     expect(output.section.querySelector<HTMLElement>('.motto-command-output')?.hidden).toBe(false);
     expect(output.section.querySelector('.motto-partial-codeblock')).not.toBeNull();
+  });
+
+  it.each(['cached sections', 'sections processed before insertion'])(
+    'applies bulk output actions when %s enter the preview', async (mode) => {
+      const { renderer, context } = fixture('```bash title:Command\npwd\n```\n```ansi expand:1\nfirst\nsecond\n```');
+      const pane = document.body.createDiv();
+      pane.className = 'markdown-preview-view';
+      const command = block('pwd', 'bash');
+      const output = block('first\nsecond', 'ansi');
+      const sections = document.createElement('div');
+      sections.append(command.section, output.section);
+      const process = async () => {
+        await renderer.process(command.section, context);
+        await renderer.process(output.section, context);
+      };
+      const button = () => command.section.querySelector<HTMLButtonElement>('.motto-output-toggle')!;
+      const visible = () => output.section.querySelector('.motto-command-output:not([hidden])');
+      const refreshLayout = vi.fn(() => {
+        if (button().getAttribute('aria-expanded') === 'false') expect(visible()).toBeNull();
+      });
+      if (mode === 'cached sections') {
+        pane.append(sections);
+        await process();
+        expect(visible()?.querySelector('.motto-partial-codeblock')).not.toBeNull();
+        sections.remove();
+      }
+
+      renderer.setNoteFolds(pane, context.sourcePath, 'close-outputs', refreshLayout);
+      expect(refreshLayout).not.toHaveBeenCalled();
+      if (mode === 'sections processed before insertion') await process();
+      pane.append(sections);
+      await vi.waitFor(() => expect(button().getAttribute('aria-expanded')).toBe('false'));
+      expect(visible()).toBeNull();
+      expect(refreshLayout).toHaveBeenCalledTimes(1);
+
+      button().click();
+      expect(visible()?.querySelector('.motto-partial-codeblock')).not.toBeNull();
+      sections.remove();
+      pane.append(sections);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(button().getAttribute('aria-expanded')).toBe('true');
+      expect(refreshLayout).toHaveBeenCalledTimes(1);
+
+      output.section.remove();
+      renderer.setNoteFolds(pane, context.sourcePath, 'open-outputs', refreshLayout);
+      sections.append(output.section);
+      await vi.waitFor(() => expect(visible()?.querySelector('.motto-partial-codeblock')).toBeNull());
+      expect(button().getAttribute('aria-label')).toBe('Hide output');
+      expect(refreshLayout).toHaveBeenCalledTimes(3);
+
+      command.section.remove();
+      renderer.setNoteFolds(pane, context.sourcePath, 'close-outputs');
+      sections.prepend(command.section);
+      await vi.waitFor(() => expect(visible()).toBeNull());
+    },
+  );
+
+  it('applies body, output and reset actions to cached sections without changing other panes or embeds', async () => {
+    const { renderer, context } = fixture('```bash fold\npwd\n```\n```ansi expand:1\nfirst\nsecond\n```');
+    const mount = async (container: HTMLElement, docId: string) => {
+      const section = container.createDiv();
+      section.append(block('pwd', 'bash').section, block('first\nsecond', 'ansi').section);
+      await renderer.process(section, { ...context, docId });
+      const state = () => section.querySelector<HTMLElement>('.motto-header')?.dataset.foldState;
+      const output = () => section.querySelector('.motto-command-output:not([hidden])');
+      return { section, state, output };
+    };
+    const pane = document.body.createDiv();
+    const other = await mount(document.body.createDiv(), 'other');
+    const embed = pane.createDiv();
+    embed.className = 'markdown-embed';
+    const embedded = await mount(embed, 'embed');
+    const cached = await mount(pane, context.docId);
+    cached.section.remove();
+    renderer.setNoteFolds(pane, context.sourcePath, 'open-outputs');
+    renderer.setNoteFolds(pane, context.sourcePath, 'close-outputs');
+    pane.append(cached.section);
+    await vi.waitFor(() => expect(cached.state()).toBe('expanded'));
+    expect(cached.output()).toBeNull();
+    expect(other.state()).toBe('folded');
+    expect(embedded.state()).toBe('folded');
+
+    cached.section.remove();
+    renderer.setNoteFolds(pane, context.sourcePath, 'reset-folds');
+    pane.append(cached.section);
+    await vi.waitFor(() => expect(cached.state()).toBe('folded'));
+    renderer.setNoteFolds(pane, context.sourcePath, 'expand-blocks');
+    expect(cached.output()?.querySelector('.motto-partial-codeblock')).not.toBeNull();
   });
 
   it('renders configured commands outside the general include list and restores native blocks when removed', async () => {

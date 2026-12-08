@@ -35,20 +35,28 @@ interface Mount {
   layout: { destroy(): void } | null;
   outputState: OutputState | undefined;
   wrappedCommands: Set<number>;
+  noteBodyChange?: NoteFoldChange;
+  noteOutputChange?: NoteFoldChange;
   sessionMenu?: SessionMenu;
+}
+
+interface NoteFoldChange {
+  action: NoteFoldAction;
 }
 
 interface NoteFolds {
   path: string;
-  bodyAction?: 'fold-blocks' | 'expand-blocks';
-  outputAction?: 'close-outputs' | 'open-outputs';
-  expandOutputOwners?: boolean;
+  refreshLayout: (() => void) | undefined;
+  body?: NoteFoldChange;
+  outputOwnerBody?: NoteFoldChange;
+  output?: NoteFoldChange;
 }
 
 export class ReadingHeaders {
   private readonly mounts = new Map<HTMLElement, Mount>();
   private readonly documents = new WeakMap<Document | HTMLElement, Map<string, ReadingDocument>>();
   private readonly noteFolds = new WeakMap<HTMLElement, NoteFolds>();
+  private noteFoldObserver?: MutationObserver;
   private readonly pendingScroll = new WeakMap<HTMLElement, AbortController>();
   private readonly readSource: (path: string) => Promise<string | undefined>;
   private readonly getSettings: () => MottoSettings;
@@ -122,13 +130,12 @@ export class ReadingHeaders {
         wrappedCommands: new Set(),
       };
       const folds = this.foldsFor(pre, context.sourcePath);
+      if (folds) this.applyNoteFolds(pre, mount, settings, folds);
       const session = this.sessionFor(mount);
       const output = block.terminal?.output;
-      const action = output && (session?.expandOutputOwners || folds?.expandOutputOwners) ? 'open-outputs' : folds?.bodyAction;
-      if (action) mount.foldOverride = noteFoldOverride(block, settings, action);
       if (output) {
-        const outputAction = session?.outputAction ?? folds?.outputAction;
-        if (outputAction) mount.outputState = this.bulkOutputState(output, outputAction);
+        if (session?.expandOutputOwners) mount.foldOverride = noteFoldOverride(block, settings, 'open-outputs');
+        if (session?.outputAction) mount.outputState = this.bulkOutputState(output, session.outputAction);
       }
       this.mounts.set(pre, mount);
       child.register(() => {
@@ -186,7 +193,7 @@ export class ReadingHeaders {
         changeOutputs: (action) => act((state) => {
           state.outputAction = action;
           if (action === 'open-outputs') state.expandOutputOwners = true;
-        }, () => this.updateSession(document, blocks, action)),
+        }, () => this.updateSession(document, blocks, action, this.foldsFor(pre, document.path))),
         changePrompt: (mode) => act((state) => {
           state.prompt = mode;
         }, () => this.updateSession(document, blocks)),
@@ -195,13 +202,16 @@ export class ReadingHeaders {
     });
   }
 
-  private updateSession(document: ReadingDocument, commands: CodeBlock[], action?: SessionOutputAction): void {
+  private updateSession(
+    document: ReadingDocument, commands: CodeBlock[], action?: SessionOutputAction, folds?: NoteFolds,
+  ): void {
     const members = new Set(commands.map((block) => block.from));
     const settings = this.getSettings();
     for (const [pre, mount] of this.mounts) {
       if (mount.document !== document || !members.has(mount.block.from)) continue;
       if (!action) this.render(pre, mount);
       else if (mount.block.terminal?.output) {
+        if (folds) this.applyNoteFolds(pre, mount, settings, folds);
         this.setOutputState(mount, this.bulkOutputState(mount.block.terminal.output, action));
         if (action === 'open-outputs') this.setBodyFold(pre, mount, settings, noteFoldOverride(mount.block, settings, action));
       }
@@ -231,21 +241,18 @@ export class ReadingHeaders {
     }
   }
 
-  setNoteFolds(container: HTMLElement, path: string, action: NoteFoldAction): void {
-    // Keep the bulk defaults for Reading View sections that are mounted later.
+  setNoteFolds(container: HTMLElement, path: string, action: NoteFoldAction, refreshLayout?: () => void): void {
     const previous = this.noteFolds.get(container);
-    const folds = previous?.path === path ? previous : { path };
-    if (action === 'reset-folds') this.noteFolds.delete(container);
-    else {
-      if (action === 'fold-blocks' || action === 'expand-blocks') {
-        folds.bodyAction = action;
-        folds.expandOutputOwners = false;
-      } else {
-        folds.outputAction = action;
-        if (action === 'open-outputs') folds.expandOutputOwners = true;
-      }
-      this.noteFolds.set(container, folds);
-    }
+    const folds = previous?.path === path ? previous : { path, refreshLayout };
+    folds.refreshLayout = refreshLayout;
+    // Opening outputs also expands their owners; closing the outputs leaves that body change intact.
+    const change = { action };
+    if (action !== 'close-outputs' && action !== 'open-outputs') folds.body = change;
+    if (action !== 'close-outputs') folds.outputOwnerBody = change;
+    if (action !== 'fold-blocks' && action !== 'expand-blocks') folds.output = change;
+    this.noteFolds.set(container, folds);
+    this.noteFoldObserver ??= new MutationObserver((records) => this.applyNoteFoldsOnInsertion(records));
+    this.noteFoldObserver.observe(container, { childList: true, subtree: true });
 
     const matches = (mount: Mount, pre: HTMLElement) =>
       mount.document.path === path && container.contains(pre) && !pre.closest('.markdown-embed');
@@ -264,18 +271,77 @@ export class ReadingHeaders {
       }
     }
     const settings = this.getSettings();
+    let layoutChanged = false;
     for (const [pre, mount] of this.mounts) {
-      if (!matches(mount, pre)) continue;
-      if (settings.commandBlocks && mount.block.terminal?.output) {
-        const state = action === 'reset-folds' ? initialOutputState(mount.block.terminal.output) : noteOutputOverride(action);
-        if (state) this.setOutputState(mount, state);
-      }
-      if (!hasFoldableHeader(mount.block, settings)) continue;
-      const override = noteFoldOverride(mount.block, settings, action);
-      if (override === undefined && action !== 'reset-folds') continue;
-      this.setBodyFold(pre, mount, settings, override);
+      if (matches(mount, pre) && this.applyNoteFolds(pre, mount, settings, folds)) layoutChanged = true;
     }
-    this.renderOutputs(matches);
+    this.renderOutputs(matches, () => { layoutChanged = true; });
+    if (layoutChanged) folds.refreshLayout?.();
+  }
+
+  private applyNoteFolds(pre: HTMLElement, mount: Mount, settings: MottoSettings, folds: NoteFolds): boolean {
+    const output = settings.commandBlocks ? mount.block.terminal?.output : undefined;
+    const body = output ? folds.outputOwnerBody : folds.body;
+    const outputChange = folds.output;
+    const updateOutput = output && outputChange && mount.noteOutputChange !== outputChange;
+    const updateBody = body && mount.noteBodyChange !== body && hasFoldableHeader(mount.block, settings);
+    let layoutChanged = false;
+    if (updateOutput) {
+      mount.noteOutputChange = outputChange;
+      const previous = mount.outputState;
+      const state = noteOutputOverride(outputChange.action) ?? initialOutputState(output);
+      layoutChanged = mount.foldState === 'expanded' && (previous?.open !== state.open ||
+        (state.open && outputPreviewLineCount(output, previous) !== outputPreviewLineCount(output, state)));
+      this.setOutputState(mount, state);
+    }
+    if (updateBody) {
+      mount.noteBodyChange = body;
+      const override = noteFoldOverride(mount.block, settings, body.action);
+      const previous = mount.foldState;
+      if (mount.header) this.setBodyFold(pre, mount, settings, override);
+      else mount.foldOverride = override;
+      if (mount.foldState !== previous) layoutChanged = true;
+    }
+    return layoutChanged;
+  }
+
+  private applyNoteFoldsOnInsertion(records: MutationRecord[]): void {
+    const added = new Set<HTMLElement>();
+    for (const { addedNodes } of records) {
+      for (const node of addedNodes) {
+        if (!(node instanceof (node.ownerDocument?.defaultView?.HTMLElement ?? HTMLElement))) continue;
+        if (node.matches('pre')) added.add(node);
+        for (const pre of node.querySelectorAll<HTMLElement>('pre')) added.add(pre);
+      }
+    }
+    const settings = this.getSettings();
+    const outputs = new Set<HTMLElement>();
+    const owners = new Map<ReadingDocument, Set<number>>();
+    const changed = new Set<NoteFolds>();
+    for (const pre of added) {
+      const mount = this.mounts.get(pre);
+      if (!mount) continue;
+      const folds = this.foldsFor(pre, mount.document.path, true);
+      if (!folds) continue;
+      if (mount.block.commandFrom !== undefined) outputs.add(pre);
+      if (!this.applyNoteFolds(pre, mount, settings, folds)) continue;
+      changed.add(folds);
+      if (mount.block.terminal?.output) {
+        let changes = owners.get(mount.document);
+        if (!changes) owners.set(mount.document, changes = new Set());
+        changes.add(mount.block.from);
+      }
+    }
+    if (outputs.size || owners.size) {
+      this.renderOutputs((mount, pre, from) => outputs.has(pre) || (
+        owners.get(mount.document)?.has(from) === true && this.foldsFor(pre, mount.document.path) !== undefined
+      ), (mount, pre) => {
+        const folds = this.foldsFor(pre, mount.document.path);
+        if (folds) changed.add(folds);
+      });
+    }
+    // Obsidian may have measured a reinserted section before these folds were applied.
+    for (const { refreshLayout } of changed) refreshLayout?.();
   }
 
   private foldsFor(element: HTMLElement, path: string, clearIfChanged = false): NoteFolds | undefined {
@@ -309,6 +375,7 @@ export class ReadingHeaders {
 
   destroy(): void {
     this.disposed = true;
+    this.noteFoldObserver?.disconnect();
     for (const mount of [...this.mounts.values()]) mount.child.unload();
     this.mounts.clear();
   }
@@ -357,7 +424,7 @@ export class ReadingHeaders {
     });
   }
 
-  private render(pre: HTMLElement, mount: Mount): void {
+  private render(pre: HTMLElement, mount: Mount): boolean | void {
     const settings = this.getSettings();
     mount.header?.remove();
     mount.header = null;
@@ -423,9 +490,8 @@ export class ReadingHeaders {
         output = new ReadingOutputView(pre, mount.block, expand);
         mount.layout = output;
       }
-      output.setOpen(state.open && owner.foldState === 'expanded', preview, expand,
+      return output.setOpen(state.open && owner.foldState === 'expanded', preview, expand,
         settings.outputBackgrounds, owner.block.terminal?.session);
-      return;
     }
     if (settings.commandBlocks && mount.block.terminal?.output) {
       mount.outputState ??= initialOutputState(mount.block.terminal.output);
@@ -513,10 +579,14 @@ export class ReadingHeaders {
       : null;
   }
 
-  private renderOutputs(matches?: (mount: Mount, pre: HTMLElement, ownerFrom: number) => boolean): void {
+  private renderOutputs(
+    matches?: (mount: Mount, pre: HTMLElement, ownerFrom: number) => boolean,
+    onLayoutChanged?: (mount: Mount, pre: HTMLElement) => void,
+  ): void {
     for (const [pre, mount] of this.mounts) {
       const from = mount.block.commandFrom;
-      if (from !== undefined && (!matches || matches(mount, pre, from))) this.render(pre, mount);
+      if (from === undefined || (matches && !matches(mount, pre, from))) continue;
+      if (this.render(pre, mount)) onLayoutChanged?.(mount, pre);
     }
   }
 }
