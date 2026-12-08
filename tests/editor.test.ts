@@ -466,6 +466,46 @@ describe('live preview headers', () => {
     expect(view.dom.querySelector('.motto-output-toggle, .motto-command-output')).toBeNull();
   });
 
+  it('previews only the command and paired output or only the output when hovering its delete control', () => {
+    const doc = 'Intro\n\n```sh cmd multi\nls\npwd\n```\n```ansi expand:1\nfile\nmore\n```\n```sh cmd\nid\n```';
+    const { view } = fixture(true, doc);
+    const commandDelete = view.dom.querySelector<HTMLButtonElement>('.motto-command-delete')!;
+    const outputDelete = view.dom.querySelector<HTMLButtonElement>('[aria-label="Delete output only"]')!;
+    const output = view.dom.querySelector('.motto-command-output')!;
+    const highlighted = () => [...view.contentDOM.querySelectorAll(':scope > .motto-delete-preview')];
+    const over = (target: Element, pointerType: string) => target.dispatchEvent(new PointerEvent('pointerover', {
+      bubbles: true, pointerType,
+    }));
+    const leave = (target: Element, relatedTarget: Element | null = null) => target.dispatchEvent(new PointerEvent('pointerout', {
+      bubbles: true, pointerType: 'mouse', relatedTarget,
+    }));
+    over(commandDelete, 'touch');
+    expect(highlighted()).toEqual([]);
+    const icon = commandDelete.querySelector('svg')!;
+    over(icon, 'mouse');
+    expect(highlighted().map((line) => line === output ? line : line.textContent))
+      .toEqual(['```sh cmd multi', '$ls', '$pwd', '```', output]);
+    leave(icon, commandDelete);
+    expect(highlighted()).toContain(commandDelete.parentElement);
+    leave(commandDelete, outputDelete);
+    expect(highlighted()).toEqual([output]);
+    leave(outputDelete);
+    expect(highlighted()).toEqual([]);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('previews a folded command header and keeps closed or neighboring blocks hidden and untinted', () => {
+    const doc = '```sh cmd fold\npwd\n```\n```ansi expand\noutput\n```\n```sh cmd\nid\n```';
+    const { view } = fixture(true, doc);
+    const header = view.dom.querySelector('.motto-command-header')!;
+    const button = header.querySelector('.motto-command-delete')!;
+    button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    expect([...view.contentDOM.querySelectorAll('.motto-delete-preview')]).toEqual([header]);
+    expect(view.dom.querySelector('.motto-command-output')).toBeNull();
+    button.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }));
+    expect(view.dom.querySelector('.motto-delete-preview')).toBeNull();
+  });
+
   it.each([
     ['```bash cmd\n```', '.motto-command-start', 3],
     ['```bash cmd\n```\n```ansi\n/work\n```', '.motto-command-start', 3],

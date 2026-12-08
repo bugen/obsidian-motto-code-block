@@ -48,6 +48,38 @@ const commandScroll = Decoration.mark({ class: 'motto-command-scroll' });
 const applyPromptEvent = 'motto.apply-session-prompt';
 const insertCommandBodyEvent = 'input.motto.insert-command-body';
 const editorSessionMenus = new WeakMap<HTMLElement, { menu: SessionMenu; controls: HTMLElement }>();
+const terminalDeleteControl = 'button.motto-command-delete, .motto-command-output > .motto-output-tools > button.motto-terminal-delete';
+const previewTerminalDeletion = StateEffect.define<{ from: number; to: number } | null>();
+const deletePreviewLine = Decoration.line({ class: 'motto-delete-preview' });
+const terminalDeletionPreview = StateField.define<{
+  range: { from: number; to: number } | null;
+  lines: DecorationSet;
+}>({
+  create: () => ({ range: null, lines: Decoration.none }),
+  update(previous, transaction) {
+    const effect = transaction.effects.find((effect) => effect.is(previewTerminalDeletion));
+    const livePreview = transaction.state.field(editorLivePreviewField, false);
+    if (!effect && (!previous.range || (!transaction.docChanged && livePreview))) return previous;
+    const range = !transaction.docChanged && livePreview ? effect?.value ?? null : null;
+    if (!range) return { range, lines: Decoration.none };
+    const lines = [];
+    const { doc } = transaction.state;
+    const last = doc.lineAt(range.to).number;
+    for (let line = doc.lineAt(range.from).number; line <= last; line++) {
+      lines.push(deletePreviewLine.range(doc.line(line).from));
+    }
+    return { range, lines: Decoration.set(lines) };
+  },
+  provide: (field) => EditorView.decorations.from(field, ({ lines }) => lines),
+});
+
+function terminalDeleteRange(block: CodeBlock, scope: 'block' | 'output'): { first: CodeBlock; last: CodeBlock } | undefined {
+  const output = block.terminal?.output;
+  const first = scope === 'output' ? output : block;
+  const last = output ?? first;
+  if (!first || !last || first.unclosed || last.unclosed) return undefined;
+  return { first, last };
+}
 
 function toggleCommandWrap(view: EditorView, marker: HTMLElement): void {
   const line = marker.closest('.cm-line');
@@ -1213,14 +1245,13 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
     const state = view.state;
     const { blocks, livePreview } = state.field(field);
     const block = blocks.find((block) => block.from === blockFrom && (scope === 'hippo' ? isHippoBlock(block) : block.terminal));
-    const output = block?.terminal?.output;
-    const first = scope === 'output' ? output : block;
-    const last = output ?? first;
-    if (!livePreview || state.readOnly || !first || !last || first.unclosed || last.unclosed) {
+    const range = block && terminalDeleteRange(block, scope === 'output' ? 'output' : 'block');
+    if (!livePreview || state.readOnly || !range) {
       const kind = scope === 'hippo' ? 'Hippo' : 'terminal';
       new Notice(`Motto Code Block: This ${kind} block is no longer available for deletion.`);
       return;
     }
+    const { first, last } = range;
     let from = first.from;
     const followingLine = last.endLine + 2;
     const next = followingLine <= state.doc.lines ? state.doc.line(followingLine) : undefined;
@@ -1242,6 +1273,7 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
   return {
     extension: [
       field,
+      terminalDeletionPreview,
       EditorView.editorAttributes.of(() => {
         const settings = getSettings();
         const classes = inlinePromptColorClasses(settings.colorInlinePrompts);
@@ -1274,6 +1306,46 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       ViewPlugin.define((view) => {
         views.add(view);
         const promptWidths = observePromptWidths(view);
+        const content = view.contentDOM;
+        const ElementClass = content.ownerDocument.defaultView?.Element ?? Element;
+        let hovered: HTMLButtonElement | null = null;
+        let previewWidgets = new Set<HTMLElement>();
+        const syncDeletePreviewWidgets = () => {
+          const { range } = view.state.field(terminalDeletionPreview);
+          if (!range && !previewWidgets.size) return;
+          const next = new Set<HTMLElement>();
+          if (range) {
+            for (const widget of content.querySelectorAll<HTMLElement>(
+              ':scope > :is(.motto-command-header, .motto-command-empty-line, .motto-expand-footer, .motto-command-output)',
+            )) {
+              const from = view.posAtDOM(widget);
+              if (from >= range.from && from <= range.to) {
+                widget.classList.add('motto-delete-preview');
+                next.add(widget);
+              }
+            }
+          }
+          for (const widget of previewWidgets) if (!next.has(widget)) widget.classList.remove('motto-delete-preview');
+          previewWidgets = next;
+        };
+        const updateDeletePreview = (event: PointerEvent) => {
+          if (event.pointerType !== 'mouse') return;
+          const target = event.type === 'pointerover' ? event.target : event.relatedTarget;
+          const button = target instanceof ElementClass && content.contains(target)
+            ? target.closest<HTMLButtonElement>(terminalDeleteControl) : null;
+          if (hovered === button) return;
+          hovered = button;
+          const { blocks, livePreview } = view.state.field(field);
+          const scope = button?.classList.contains('motto-command-delete') ? 'block' : 'output';
+          const position = button && livePreview ? view.posAtDOM(button) : -1;
+          const block = position >= 0 ? blocks.find(({ from, to, terminal }) => terminal &&
+            (scope === 'block' ? from <= position && position <= to : terminal.output?.from === position)) : undefined;
+          const range = block && terminalDeleteRange(block, scope);
+          view.dispatch({ effects: previewTerminalDeletion.of(range ? { from: range.first.from, to: range.last.to } : null) });
+          syncDeletePreviewWidgets();
+        };
+        content.addEventListener('pointerover', updateDeletePreview);
+        content.addEventListener('pointerout', updateDeletePreview);
         const place = () => {
           if (view.state.field(field).livePreview) measureTerminalControls(view);
         };
@@ -1282,13 +1354,17 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
         if (view.state.field(field).livePreview) promptWidths.measure();
         return {
           update(update) {
+            if (update.docChanged || !update.state.field(field).livePreview) hovered = null;
             if (update.geometryChanged || update.viewportChanged || update.docChanged ||
                 update.startState.field(field).decorations !== update.state.field(field).decorations) {
               place();
               if (update.startState.field(field).livePreview || update.state.field(field).livePreview) promptWidths.measure();
             }
           },
+          docViewUpdate: syncDeletePreviewWidgets,
           destroy() {
+            content.removeEventListener('pointerover', updateDeletePreview);
+            content.removeEventListener('pointerout', updateDeletePreview);
             view.scrollDOM.removeEventListener('scroll', place);
             promptWidths.destroy();
             views.delete(view);

@@ -344,7 +344,7 @@ pre.motto-partial-codeblock > code {
   inset-inline: 0;
   inset-block-end: 0;
   height: calc(min(3, var(--motto-preview-lines)) * 1lh);
-  background: linear-gradient(to bottom, transparent, var(--code-background));
+  background: linear-gradient(to bottom, transparent, var(--motto-delete-preview-surface, var(--code-background)));
   pointer-events: none;
 }
 
@@ -1017,8 +1017,9 @@ body.theme-dark .motto-output-icon-dark { display: inline-flex; }
 :is(.motto-command-output, .motto-command-output-source) {
   --motto-output-mix: var(--motto-output-light-mix, black 2%);
   --motto-output-shade: var(--motto-output-light-shade, black 0%);
-  --motto-output-background: color-mix(in srgb,
+  --motto-output-base: color-mix(in srgb,
     color-mix(in srgb, var(--code-background), var(--motto-output-mix)), var(--motto-output-shade));
+  --motto-output-background: var(--motto-output-base);
 }
 
 body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
@@ -1563,6 +1564,23 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
 }
 
 .motto-command-delete > svg.svg-icon { width: 16px; height: 16px; }
+
+.markdown-source-view.mod-cm6 .cm-content:has(
+  button.motto-command-delete:hover, .motto-command-output > .motto-output-tools > button.motto-terminal-delete:hover
+) > .motto-delete-preview {
+  --motto-delete-preview-surface: color-mix(in srgb,
+    var(--text-error, #c63535) 16%, var(--motto-delete-preview-base, var(--code-background, var(--background-primary))));
+  background-color: var(--motto-delete-preview-surface);
+}
+
+.motto-delete-preview.motto-command-header { --motto-delete-preview-base: var(--motto-header-background); }
+.motto-delete-preview:is(.motto-command-output, .motto-command-output-source) {
+  --motto-delete-preview-base: var(--motto-output-base);
+  --motto-output-background: var(--motto-delete-preview-surface, var(--motto-output-base));
+}
+.motto-delete-preview.motto-expand-footer {
+  --motto-expand-surface: var(--motto-delete-preview-surface, var(--code-background));
+}
 
 .markdown-source-view.mod-cm6 .motto-terminal-delete:focus-visible {
   outline: 2px solid var(--interactive-accent);
