@@ -459,8 +459,11 @@ describe('reading mode headers', () => {
     const splitOutput = block('/home/demo', 'ansi');
     pane.append(first.section, firstOutput.section, other.section, otherOutput.section);
     split.append(splitFirst.section, splitOutput.section);
-    for (const { section } of [first, firstOutput, other, otherOutput, splitFirst, splitOutput]) {
+    for (const { section } of [first, firstOutput, other, otherOutput]) {
       await renderer.process(section, context);
+    }
+    for (const { section } of [splitFirst, splitOutput]) {
+      await renderer.process(section, { ...context, docId: 'split' });
     }
     const action = (title: string) => {
       first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
@@ -493,6 +496,48 @@ describe('reading mode headers', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(output(lastOutput)?.textContent).toContain('two');
     expect(output(lastOutput)?.querySelector('.motto-expand-button')).toBeNull();
+  });
+
+  it('keeps session defaults through lazy unmounts until a bulk action in that pane replaces them', async () => {
+    const { renderer, context, children } = fixture(
+      '```bash cmd\npwd\n```\n```ansi\n/work\n```\n```bash cmd\nls\n```\n```ansi\nexample\n```',
+    );
+    const pane = document.body.createDiv();
+    pane.className = 'markdown-preview-view';
+    const split = document.body.createDiv();
+    split.className = 'markdown-preview-view';
+    const first = block('pwd', 'bash');
+    first.section.remove();
+    await renderer.process(first.section, context);
+    pane.append(first.section);
+    first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+    Menu.active!.choose('Open all outputs');
+    children[0]!.unload();
+    first.section.remove();
+
+    const splitCommand = block('pwd', 'bash');
+    split.append(splitCommand.section);
+    await renderer.process(splitCommand.section, { ...context, docId: 'split' });
+
+    const mountLater = async () => {
+      const command = block('ls', 'bash');
+      const output = block('example', 'ansi');
+      pane.append(command.section, output.section);
+      await renderer.process(command.section, context);
+      await renderer.process(output.section, context);
+      return { command, output };
+    };
+    const visible = (output: typeof first) => output.section.querySelector('.motto-command-output:not([hidden])');
+    const before = await mountLater();
+    expect(visible(before.output)?.textContent).toContain('example');
+    for (const child of children.slice(-2)) child.unload();
+    before.command.section.remove();
+    before.output.section.remove();
+
+    renderer.setNoteFolds(pane, context.sourcePath, 'close-outputs');
+    const after = await mountLater();
+    expect(visible(after.output)).toBeNull();
+    expect(after.command.section.querySelector('.motto-output-toggle')?.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('switches prompts and copies commands without offering boundary edits in Reading view', async () => {
@@ -1407,6 +1452,57 @@ describe('reading mode headers', () => {
     children[1]!.unload();
     expect(ansi.section.querySelector('.motto-command-output')).toBeNull();
     expect(ansi.section.querySelector('.motto-ansi-standalone code')?.textContent).toBe('/srv/app');
+  });
+
+  it.each(['command', 'output', 'full pair'])('pairs the %s before it is inserted into the preview', async (detached) => {
+    const { renderer, context } = fixture('```bash title:Command\npwd\n```\n```ansi expand:1\nfirst\nsecond\n```');
+    const pane = document.body.createDiv();
+    pane.className = 'markdown-preview-view';
+    const otherPane = document.body.createDiv();
+    otherPane.className = 'markdown-preview-view';
+    const other = block('pwd', 'bash');
+    otherPane.append(other.section);
+    await renderer.process(other.section, { ...context, docId: 'other-pane' });
+
+    const shell = block('pwd', 'bash');
+    const ansi = block('first\nsecond', 'ansi');
+    shell.section.remove();
+    ansi.section.remove();
+    if (detached === 'command') pane.append(ansi.section);
+    if (detached === 'output') pane.append(shell.section);
+    await renderer.process(shell.section, context);
+    await renderer.process(ansi.section, context);
+
+    const output = () => ansi.section.querySelector('.motto-command-output:not([hidden])');
+    const press = (section: HTMLElement) => section.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
+    expect(output()?.querySelector('.motto-partial-codeblock') ?? null).not.toBeNull();
+    expect(ansi.section.querySelector('.motto-ansi-standalone')).toBeNull();
+    pane.append(shell.section, ansi.section);
+    press(other.section);
+    press(other.section);
+    expect(output()?.querySelector('.motto-partial-codeblock') ?? null).not.toBeNull();
+    ansi.section.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
+    expect(output()?.querySelector('.motto-partial-codeblock')).toBeNull();
+    press(shell.section);
+    expect(output()).toBeNull();
+  });
+
+  it.each(['different render', 'embed'])('does not cross into a %s when an output is inserted', async (target) => {
+    const { renderer, context } = fixture('```bash cmd\npwd\n```\n```ansi expand\nexample\n```');
+    const pane = document.body.createDiv();
+    pane.className = 'markdown-preview-view';
+    const shell = block('pwd', 'bash');
+    const ansi = block('example', 'ansi');
+    const parent = target === 'embed' ? pane.createDiv() : pane;
+    if (target === 'embed') parent.className = 'markdown-embed';
+    pane.append(shell.section);
+    ansi.section.remove();
+    await renderer.process(shell.section, context);
+    await renderer.process(ansi.section, { ...context, docId: target });
+    parent.append(ansi.section);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ansi.section.querySelector('.motto-ansi-standalone')).not.toBeNull();
+    expect(ansi.section.querySelector('.motto-command-output')).toBeNull();
   });
 
   it.each([4, 5, 6])('previews up to five paired ANSI lines without a header (%s output lines)', async (count) => {

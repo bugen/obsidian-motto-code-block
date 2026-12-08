@@ -19,9 +19,11 @@ interface SessionState {
 }
 
 interface ReadingDocument {
+  docId: string;
   path: string;
   source: string;
   sessions: Map<number, SessionState>;
+  container?: HTMLElement;
 }
 
 interface Mount {
@@ -52,9 +54,23 @@ interface NoteFolds {
   output?: NoteFoldChange;
 }
 
+const readingScope = '.markdown-preview-view, .markdown-embed';
+
+function addedPreElements(records: MutationRecord[]): Set<HTMLElement> {
+  const added = new Set<HTMLElement>();
+  for (const { addedNodes } of records) {
+    for (const node of addedNodes) {
+      if (!(node instanceof (node.ownerDocument?.defaultView?.HTMLElement ?? HTMLElement))) continue;
+      if (node.matches('pre')) added.add(node);
+      for (const pre of node.querySelectorAll<HTMLElement>('pre')) added.add(pre);
+    }
+  }
+  return added;
+}
+
 export class ReadingHeaders {
   private readonly mounts = new Map<HTMLElement, Mount>();
-  private readonly documents = new WeakMap<Document | HTMLElement, Map<string, ReadingDocument>>();
+  private readonly documents = new Map<string, ReadingDocument>();
   private readonly noteFolds = new WeakMap<HTMLElement, NoteFolds>();
   private noteFoldObserver?: MutationObserver;
   private readonly pendingScroll = new WeakMap<HTMLElement, AbortController>();
@@ -84,16 +100,10 @@ export class ReadingHeaders {
     const settings = this.getSettings();
     const result = parseCodeBlocks(source, settings);
     reportDiagnostics(result.diagnostics, context.sourcePath);
-    const usedByDocument = new Map<ReadingDocument, Set<number>>();
+    const document = this.documentFor(context, source, element.closest<HTMLElement>(readingScope));
+    const used = new Set([...this.mounts.values()].filter((mount) => mount.document === document)
+      .map((mount) => mount.block.from));
     for (const pre of pres) {
-      const scope = pre.closest<HTMLElement>('.markdown-preview-view, .markdown-embed') ?? pre.ownerDocument;
-      const document = this.documentFor(scope, context, source);
-      let used = usedByDocument.get(document);
-      if (!used) {
-        used = new Set([...this.mounts.values()].filter((mount) => mount.document === document)
-          .map((mount) => mount.block.from));
-        usedByDocument.set(document, used);
-      }
       const existing = this.mounts.get(pre);
       if (existing?.document === document) used.delete(existing.block.from);
       const code = pre.querySelector<HTMLElement>(':scope > code');
@@ -114,12 +124,8 @@ export class ReadingHeaders {
       }
       used.add(block.from);
       if (existing) {
-        if (existing.document !== document) {
-          existing.sessionMenu?.destroy();
-          delete existing.sessionMenu;
-        }
+        this.setDocument(existing, document);
         this.updateBlock(existing, block);
-        existing.document = document;
         this.render(pre, existing);
         continue;
       }
@@ -153,17 +159,35 @@ export class ReadingHeaders {
     this.renderOutputs();
   }
 
-  private documentFor(scope: Document | HTMLElement, context: MarkdownPostProcessorContext, source: string): ReadingDocument {
-    let documents = this.documents.get(scope);
-    if (!documents) this.documents.set(scope, documents = new Map<string, ReadingDocument>());
-    const current = documents.get(context.docId);
-    if (current?.path === context.sourcePath && current.source === source) return current;
-    // Keep defaults through lazy unmounts, but retire old renderings when another one starts.
-    const mounted = new Set([...this.mounts.values()].map((mount) => mount.document));
-    for (const [id, document] of documents) if (!mounted.has(document)) documents.delete(id);
-    const document: ReadingDocument = { path: context.sourcePath, source, sessions: new Map() };
-    documents.set(context.docId, document);
+  private documentFor(
+    { docId, sourcePath: path }: MarkdownPostProcessorContext, source: string, container: HTMLElement | null,
+  ): ReadingDocument {
+    const registered = this.documents.get(docId);
+    const current = registered?.path === path && registered.source === source ? registered : undefined;
+    if (current && (!container || current.container === container)) return current;
+    const document: ReadingDocument = current ?? { docId, path, source, sessions: new Map() };
+    if (container) document.container = container;
+    this.documents.set(docId, document);
+    this.pruneDocuments(document);
     return document;
+  }
+
+  private pruneDocuments(current: ReadingDocument): void {
+    // Keep session defaults through lazy unmounts, but not after the view starts another rendering.
+    const mounted = new Set([...this.mounts.values()].map((mount) => mount.document));
+    for (const [id, document] of this.documents) {
+      if (document !== current && !mounted.has(document) &&
+          (!document.sessions.size || !document.container?.isConnected || document.container === current.container)) {
+        this.documents.delete(id);
+      }
+    }
+  }
+
+  private setDocument(mount: Mount, document: ReadingDocument): void {
+    if (mount.document === document) return;
+    mount.sessionMenu?.destroy();
+    delete mount.sessionMenu;
+    mount.document = document;
   }
 
   private sessionFor(mount: Mount): SessionState | undefined {
@@ -182,6 +206,11 @@ export class ReadingHeaders {
       const document = mount.document;
       const act = (update: (state: SessionState) => void, redraw: () => void) => {
         if (this.mounts.get(pre) !== mount || mount.document !== document || mount.block.terminal?.sessionFrom !== from) return;
+        const container = pre.closest<HTMLElement>(readingScope);
+        if (container && container !== document.container) {
+          document.container = container;
+          this.pruneDocuments(document);
+        }
         const state = this.sessionFor(mount) ?? {};
         document.sessions.set(from, state);
         update(state);
@@ -257,10 +286,10 @@ export class ReadingHeaders {
     const matches = (mount: Mount, pre: HTMLElement) =>
       mount.document.path === path && container.contains(pre) && !pre.closest('.markdown-embed');
     const documents = new Set<ReadingDocument>();
-    for (const scope of [container, ...container.querySelectorAll<HTMLElement>('.markdown-preview-view')]) {
-      if (scope.closest('.markdown-embed')) continue;
-      for (const document of this.documents.get(scope)?.values() ?? []) {
-        if (document.path === path) documents.add(document);
+    for (const document of this.documents.values()) {
+      const view = document.container;
+      if (document.path === path && view && container.contains(view) && !view.closest('.markdown-embed')) {
+        documents.add(document);
       }
     }
     for (const [pre, mount] of this.mounts) if (matches(mount, pre)) documents.add(mount.document);
@@ -306,19 +335,11 @@ export class ReadingHeaders {
   }
 
   private applyNoteFoldsOnInsertion(records: MutationRecord[]): void {
-    const added = new Set<HTMLElement>();
-    for (const { addedNodes } of records) {
-      for (const node of addedNodes) {
-        if (!(node instanceof (node.ownerDocument?.defaultView?.HTMLElement ?? HTMLElement))) continue;
-        if (node.matches('pre')) added.add(node);
-        for (const pre of node.querySelectorAll<HTMLElement>('pre')) added.add(pre);
-      }
-    }
     const settings = this.getSettings();
     const outputs = new Set<HTMLElement>();
     const owners = new Map<ReadingDocument, Set<number>>();
     const changed = new Set<NoteFolds>();
-    for (const pre of added) {
+    for (const pre of addedPreElements(records)) {
       const mount = this.mounts.get(pre);
       if (!mount) continue;
       const folds = this.foldsFor(pre, mount.document.path, true);
@@ -378,6 +399,7 @@ export class ReadingHeaders {
     this.noteFoldObserver?.disconnect();
     for (const mount of [...this.mounts.values()]) mount.child.unload();
     this.mounts.clear();
+    this.documents.clear();
   }
 
   private updateBlock(mount: Mount, block: CodeBlock): void {
