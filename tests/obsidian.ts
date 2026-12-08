@@ -27,6 +27,7 @@ if (typeof Node !== 'undefined') {
 }
 
 export const setLivePreview = StateEffect.define<boolean>();
+export const Platform = { isMobile: false };
 export const editorInfoField = StateField.define<Pick<MarkdownFileInfo, 'editor'> | null>({
   create: () => null,
   update: (value) => value,

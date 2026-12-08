@@ -189,7 +189,8 @@ Place consecutive Command Blocks and their paired output blocks with no blank li
 Use the session menu to open or close all outputs, copy all commands, or switch the prompt display for the whole session.
 
 > [!TIP]
-> In Live Preview, hover over a Command Block to reveal its delete button. Click it to remove that block and its paired output from the session.
+> - In Live Preview, place the text cursor inside a Command Block to reveal its delete button on the left. The button deletes the block and its paired output.
+> - Click or tap the prompt symbol to toggle command wrapping.
 
 ## Terminal output paste
 
