@@ -112,8 +112,8 @@ Use `prompt` (short form `pmt`) to display a prompt exactly as written, such as 
 
 > [!TIP]
 > - Output blocks start closed by default. To show the output from the start, add `expand` to the output block.
-> - Hover over the prompt symbol to reveal the full prompt when it is hidden or shortened.
-> - Click the prompt symbol to toggle line wrapping for that command.
+> - Hover over the prompt to reveal the full prompt when it is hidden or shortened.
+> - Click the prompt to toggle line wrapping for that command.
 
 ### Multiple commands in a command block
 
@@ -189,7 +189,8 @@ Place consecutive Command Blocks and their paired output blocks with no blank li
 Use the session menu to open or close all outputs, copy all commands, or switch the prompt display for the whole session.
 
 > [!TIP]
-> In Live Preview, hover over a Command Block to reveal its delete button. Click it to remove that block and its paired output from the session.
+> - In Live Preview, place the text cursor inside a Command Block to reveal its delete button on the left. The button deletes the block and its paired output.
+> - Click or tap the prompt symbol to toggle command wrapping.
 
 ## Terminal output paste
 

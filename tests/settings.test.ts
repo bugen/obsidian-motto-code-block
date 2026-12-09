@@ -5,6 +5,47 @@ import { terminalContinuationMatcher } from '../src/terminal-continuation';
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('saved settings', () => {
+  it('defaults the session menu to compact and validates the saved display', () => {
+    expect(parseSettings({}).sessionMenuDisplay).toBe('compact');
+    expect(parseSettings({ sessionMenuDisplay: 'above' }).sessionMenuDisplay).toBe('above');
+    expect(parseSettings({ sessionMenuDisplay: 'header' }).sessionMenuDisplay).toBe('header');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ sessionMenuDisplay: 'inline' }).sessionMenuDisplay).toBe('compact');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuDisplay"'));
+  });
+
+  it('preserves a saved session label, including an empty one', () => {
+    expect(parseSettings({ sessionLabel: 'Operations' }).sessionLabel).toBe('Operations');
+    expect(parseSettings({ sessionLabel: '' }).sessionLabel).toBe('');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ sessionLabel: false }).sessionLabel).toBe('Session');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionLabel"'));
+  });
+
+  it('loads session output icons independently and falls back only for invalid theme values', () => {
+    const outputToggleStyles = { light: { icon: 'book' }, dark: { icon: 'monitor' } };
+    expect(parseSettings({ outputToggleStyles }).sessionOutputToggleIcons).toEqual({ light: 'eye', dark: 'eye' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const settings = parseSettings({ outputToggleStyles, sessionOutputToggleIcons: { light: 'missing', dark: 'hippo' } });
+    expect(settings.sessionOutputToggleIcons).toEqual({ light: 'eye', dark: 'hippo' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionOutputToggleIcons.light"'));
+  });
+
+  it('normalizes session menu colors and keeps the default for invalid fields', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { sessionMenuColors } = parseSettings({
+      sessionMenuColors: {
+        light: { background: ' #A2C8 ', stroke: ' Pink ' },
+        dark: { background: '#12345', stroke: 'INFO' },
+      },
+    });
+    expect(sessionMenuColors).toEqual({
+      light: { background: '#a2c8', stroke: 'pink' },
+      dark: { background: '', stroke: 'info' },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuColors.dark.background"'));
+  });
+
   it('migrates ordered prompt patterns and preserves each enabled state on reload', () => {
     const settings = parseSettings({ terminalPromptPatterns: '^first\\$\r\n\r\n^second\\$' });
     expect(settings.terminalPromptPatterns.slice(0, 2).map(({ source, enabled }) => [source, enabled])).toEqual([

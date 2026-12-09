@@ -344,7 +344,7 @@ pre.motto-partial-codeblock > code {
   inset-inline: 0;
   inset-block-end: 0;
   height: calc(min(3, var(--motto-preview-lines)) * 1lh);
-  background: linear-gradient(to bottom, transparent, var(--code-background));
+  background: linear-gradient(to bottom, transparent, var(--motto-delete-preview-surface, var(--code-background)));
   pointer-events: none;
 }
 
@@ -626,6 +626,16 @@ button.motto-command-prompt {
   user-select: none;
 }
 
+.is-tablet :is(.motto-command-row, .motto-command-marker) > button.motto-command-prompt {
+  padding: 0;
+}
+
+.motto-command-prompt-content {
+  display: flex;
+  flex: auto;
+  min-inline-size: 0;
+}
+
 .motto-command-prompt-context {
   min-inline-size: 0;
   overflow: hidden;
@@ -635,8 +645,8 @@ button.motto-command-prompt {
 
 .motto-command-prompt-symbol { flex-shrink: 0; }
 
-body:not(.theme-dark) .motto-color-inline-prompts-light .motto-command-prompt > .motto-command-prompt-context,
-body.theme-dark .motto-color-inline-prompts-dark .motto-command-prompt > .motto-command-prompt-context {
+body:not(.theme-dark) .motto-color-inline-prompts-light .motto-command-prompt-context,
+body.theme-dark .motto-color-inline-prompts-dark .motto-command-prompt-context {
   color: var(--text-accent, var(--text-normal));
 }
 
@@ -725,13 +735,60 @@ button.motto-command-prompt:focus-visible {
   justify-self: end;
 }
 
+.motto-command-row > .motto-command-tools + pre { grid-area: 1 / 2; }
+
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) {
+  display: flow-root;
+}
+
+/* Keep controls above the theme's positioned pre without moving the side menu's anchor. */
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-prompt,
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-tools > .motto-command-button {
+  z-index: 1;
+}
+
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-prompt {
+  position: relative;
+  float: inline-start;
+  max-inline-size: 40%;
+  margin-inline-end: 12px;
+}
+
+.motto-mobile-command-row.motto-command-wrap:not(.motto-command-inline-prompt) {
+  padding-inline-start: calc(15px + 16px + 12px);
+}
+
+/* Park the symbol in the command's leading inset without shifting its first line. */
+.motto-mobile-command-row.motto-command-wrap:not(.motto-command-inline-prompt) > .motto-command-prompt {
+  inline-size: 16px;
+  margin-inline-start: -28px;
+}
+
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-tools {
+  float: inline-end;
+  block-size: 1lh;
+  padding-inline-start: 12px;
+}
+
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-tools > .motto-command-button {
+  max-block-size: 100%;
+}
+
+.markdown-rendered .motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > pre {
+  overflow: visible;
+}
+
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > pre > code {
+  display: inline;
+}
+
 body:not(.theme-dark) .motto-output-wide-light,
 body.theme-dark .motto-output-wide-dark {
   --motto-output-toggle-width: 32px;
   --motto-output-toggle-extra-width: 8px;
 }
 
-:is(.motto-command-tools, .motto-output-tools, .motto-header-controls, .motto-hippo-tools) > button.motto-command-button {
+:is(.motto-command-tools, .motto-output-tools, .motto-header-controls, .motto-hippo-tools, .motto-session-controls, .motto-session-shortcuts) > button.motto-command-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -751,32 +808,106 @@ body.theme-dark .motto-output-wide-dark {
 }
 
 .motto-command-button svg.svg-icon { display: block; width: 14px; height: 14px; }
-:is(.motto-command-tools, .motto-output-tools, .motto-header-controls, .motto-hippo-tools) > button.motto-command-button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
-
-.motto-command-view.motto-session-menu-side,
-.motto-header.motto-session-menu-side {
-  position: relative;
-  overflow: visible;
+:is(.motto-command-tools, .motto-output-tools, .motto-header-controls, .motto-hippo-tools, .motto-session-controls, .motto-session-shortcuts) > button.motto-command-button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
 }
 
-.motto-session-menu-side :is(.motto-command-tools, .motto-header-controls) > button.motto-session-menu {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-start: calc(100% + 6px);
-  z-index: 1;
-  box-sizing: border-box;
-  --motto-session-menu-size: 38px;
-  width: var(--motto-session-menu-size);
-  height: var(--motto-session-menu-size);
-  padding: 0;
-  border-radius: 50%;
+.motto-session-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-block: 2px;
+  color: var(--text-normal);
+  font: var(--font-ui-small, 13px)/1.3 var(--font-interface);
+}
+/* Obsidian gives direct Live Preview widgets their own block layout. */
+.markdown-source-view.mod-cm6 .cm-content > .motto-session-bar:not([hidden]) { display: flex; }
+
+.motto-session-bar[hidden],
+.motto-session-bar :is(.motto-terminal-icon, .motto-session-label)[hidden],
+.motto-session-shortcuts[hidden] { display: none; }
+.motto-session-bar[data-display="header"] {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-inline: 8px 4px;
+  border-block-end: 1px solid var(--background-modifier-border);
+  border-radius: var(--code-radius, 6px) var(--code-radius, 6px) 0 0;
   background: var(--background-secondary);
 }
-
-.motto-command-view.motto-session-menu-side .motto-command-tools > button.motto-session-menu {
-  inset-block-start: 1px;
+.motto-session-heading, .motto-session-controls, .motto-session-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.motto-session-menu-side .motto-session-menu svg.svg-icon { width: 18px; height: 18px; }
+.motto-session-heading { flex-wrap: wrap; }
+.motto-session-label { min-width: 0; overflow-wrap: anywhere; }
+.motto-session-bar[data-display="header"] .motto-session-controls { margin-inline-start: auto; }
+.motto-session-bar .motto-terminal-icon {
+  --motto-header-icon-size: 18px;
+  --motto-terminal-color: var(--interactive-accent);
+}
+.motto-session-count { color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); }
+.motto-session-bar:not([data-display="header"]) .motto-session-label:not([hidden]) + .motto-session-count::before {
+  content: "\00b7";
+  margin-inline-end: 6px;
+}
+.motto-session-shortcuts { gap: 2px; }
+.motto-session-shortcuts > button.motto-command-button { width: 28px; height: 28px; padding-inline: 2px; }
+.motto-session-shortcuts > button.motto-command-button:disabled { opacity: 0.45; cursor: default; }
+.motto-session-controls > button.motto-session-menu {
+  --motto-session-menu-default-background: var(--background-secondary);
+  --motto-session-menu-background: var(--motto-session-menu-light-background);
+  --motto-session-menu-stroke: var(--motto-session-menu-light-stroke);
+  --motto-session-menu-hover-tint: black;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  background-color: var(--motto-session-menu-background, var(--motto-session-menu-default-background));
+  color: var(--motto-session-menu-stroke, var(--text-muted));
+}
+body.theme-dark .motto-session-controls > button.motto-session-menu {
+  --motto-session-menu-background: var(--motto-session-menu-dark-background);
+  --motto-session-menu-stroke: var(--motto-session-menu-dark-stroke);
+  --motto-session-menu-hover-tint: white;
+}
+.motto-session-controls > button.motto-session-menu svg.svg-icon { width: 18px; height: 18px; }
+.motto-session-bar[data-display="header"] .motto-session-menu {
+  --motto-session-menu-default-background: var(--background-primary);
+}
+.motto-session-controls > button.motto-session-menu:is(:hover, [aria-expanded="true"]) {
+  --motto-session-menu-hover-background: color-mix(in srgb, var(--motto-session-menu-background), var(--motto-session-menu-hover-tint) 15%);
+  --motto-session-menu-hover-stroke: color-mix(in srgb, var(--motto-session-menu-stroke), var(--motto-session-menu-hover-tint) 15%);
+  background-color: var(--motto-session-menu-hover-background, var(--background-modifier-hover));
+  color: var(--motto-session-menu-hover-stroke, var(--text-normal));
+}
+.motto-session-shortcuts > button.motto-command-button:not(:disabled):hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.motto-session-bar.motto-session-menu-side { block-size: 0; padding-block: 0; }
+.motto-session-menu-side > .motto-session-heading { display: none; }
+.motto-session-menu-side > .motto-session-controls,
+.cm-scroller > .motto-session-gutter {
+  position: absolute;
+  z-index: 1;
+}
+.motto-session-menu-side > .motto-session-controls {
+  inset-block-start: 1px;
+  inset-inline-start: calc(100% + 6px);
+}
+.markdown-rendered .motto-session-bar { margin-block-start: 1em; }
+.markdown-rendered .motto-session-bar + :is(.motto-header, .motto-command-view),
+.markdown-source-view.mod-cm6 .cm-content > .motto-session-bar:not(.motto-session-menu-side) + .motto-header {
+  margin-block-start: 0;
+}
+.motto-session-bar[data-display="header"] + :is(.motto-header, .motto-command-view, .motto-command-start, .motto-command-empty-line) {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
 .motto-session-prompt-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .motto-session-prompt-label > .motto-session-prompt-write {
   display: grid;
@@ -838,6 +969,7 @@ body.theme-dark .motto-output-icon-dark { display: inline-flex; }
 }
 
 .motto-output-hippo-flipped { transform: scaleX(-1); }
+.motto-session-shortcuts .motto-output-hippo { width: 21px; height: 14px; }
 
 .motto-hippo-block {
   position: relative;
@@ -1017,8 +1149,9 @@ body.theme-dark .motto-output-icon-dark { display: inline-flex; }
 :is(.motto-command-output, .motto-command-output-source) {
   --motto-output-mix: var(--motto-output-light-mix, black 2%);
   --motto-output-shade: var(--motto-output-light-shade, black 0%);
-  --motto-output-background: color-mix(in srgb,
+  --motto-output-base: color-mix(in srgb,
     color-mix(in srgb, var(--code-background), var(--motto-output-mix)), var(--motto-output-shade));
+  --motto-output-background: var(--motto-output-base);
 }
 
 body.theme-dark :is(.motto-command-output, .motto-command-output-source) {
@@ -1379,7 +1512,7 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
 
 .markdown-source-view.mod-cm6 .cm-content > div.cm-line.motto-command-line {
   padding-inline-start: calc(var(--size-4-4, 16px) + var(--motto-command-prompt-size) + 12px);
-  padding-inline-end: calc(var(--motto-command-tools-width, 36px) + var(--motto-output-toggle-extra-width, 0px) + var(--motto-session-menu-width, 0px));
+  padding-inline-end: calc(var(--motto-command-tools-width, 36px) + var(--motto-output-toggle-extra-width, 0px));
 }
 
 .markdown-source-view.mod-cm6 .motto-command-wrap-overrides > .cm-scroller {
@@ -1401,6 +1534,32 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   overflow: auto hidden;
   vertical-align: top;
   white-space: pre;
+}
+
+.markdown-source-view.mod-cm6 .motto-mobile-commands .cm-content > div.cm-line.motto-command-wrap {
+  padding-inline-end: 8px;
+}
+
+.markdown-source-view.mod-cm6 .cm-content > div.cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap) {
+  display: flow-root;
+  padding-inline: var(--size-4-4, 16px) 8px;
+}
+
+:is(.motto-mobile-commands .cm-line.motto-command-wrap,
+    .cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap)):has(> .motto-command-marker)::before {
+  content: "";
+  float: inline-end;
+  block-size: 1lh;
+  /* The line padding already reserves 8px at the right; leave an 8px gap before the tools. */
+  inline-size: calc(var(--motto-command-tools-width, 36px) - 4px + var(--motto-output-toggle-extra-width, 0px));
+}
+
+.motto-mobile-commands .motto-command-word {
+  display: inline-block;
+  max-inline-size: 100%;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .motto-command-scroll::-webkit-scrollbar,
@@ -1425,6 +1584,19 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   width: var(--motto-command-prompt-size, 16px);
   letter-spacing: inherit;
 }
+
+.cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap) > .motto-command-marker {
+  float: inline-start;
+  inline-size: var(--motto-command-prompt-size);
+  block-size: 1lh;
+  margin-inline-end: 12px;
+}
+
+.cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap) > .motto-command-marker > .motto-command-prompt {
+  position: static;
+  inline-size: 100%;
+}
+
 .motto-command-prompt-ruler {
   position: absolute;
   inset: 0 auto auto 0;
@@ -1443,23 +1615,21 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   z-index: 2;
 }
 
-.markdown-source-view.mod-cm6 .cm-content > .motto-command-menu-line { position: relative; }
-.motto-command-menu-line { --motto-session-menu-width: 32px; }
-.markdown-source-view.mod-cm6 .cm-content > .motto-command-menu-line:has(.motto-command-marker.motto-session-menu-side) {
-  --motto-session-menu-width: 0px;
-  overflow: visible;
-}
-.markdown-source-view.mod-cm6 .cm-content > .motto-command-menu-fence {
-  padding-inline-end: calc(8px + var(--motto-session-menu-width));
-}
-:is(.motto-session-menu-side .motto-command-marker, .motto-command-marker.motto-session-menu-side) > .motto-command-tools > button.motto-session-menu {
-  inset-block-start: calc((24px - var(--motto-session-menu-size)) / 2);
-  inset-inline-start: calc(100% + 14px);
+:is(.motto-mobile-commands,
+    .cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap)) .motto-command-marker > .motto-command-tools {
+  inset-block-start: 0;
+  block-size: 1lh;
 }
 
-.markdown-source-view.mod-cm6 .motto-header.motto-session-menu-side .motto-session-menu {
-  inset-block-start: 50%;
-  translate: 0 -50%;
+:is(.motto-mobile-commands,
+    .cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap)) .motto-command-marker > .motto-command-tools > button.motto-command-button {
+  block-size: 100%;
+  padding-block: 0;
+}
+
+.motto-mobile-commands .motto-output-tools > button.motto-raw-copy {
+  inline-size: var(--motto-output-toggle-width, 24px);
+  padding-inline: 0;
 }
 
 .markdown-source-view.mod-cm6 .cm-content > .motto-command-delete-anchor {
@@ -1467,40 +1637,80 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   overflow: visible;
 }
 
-.markdown-source-view.mod-cm6 .cm-content > .motto-command-delete-anchor > button.motto-terminal-delete {
+.markdown-source-view.mod-cm6 .motto-command-delete-anchor > button.motto-command-delete {
   position: absolute;
   inset-block-start: calc((1lh - 24px) / 2);
   left: 0;
   z-index: 2;
-  display: grid;
+  display: inline-grid;
   place-items: center;
   box-sizing: border-box;
   inline-size: var(--size-4-4, 16px);
   min-width: 0;
-  height: 24px;
+  block-size: 24px;
   margin: 0;
   padding: 0;
-  line-height: inherit;
+  font: inherit;
+  vertical-align: top;
   border: none;
   border-radius: 4px;
   background: transparent;
   box-shadow: none;
-  color: var(--text-muted);
+  color: var(--text-error, #c63535);
   cursor: pointer;
   pointer-events: auto;
 }
 
-.markdown-source-view.mod-cm6 .cm-content > .motto-command-delete-anchor > button.motto-delete-outside {
+.markdown-source-view.mod-cm6 .motto-command-delete-anchor > button.motto-delete-outside {
   left: -30px;
   inline-size: 30px;
 }
 
-.markdown-source-view.mod-cm6 .cm-content > .motto-command-header > button.motto-terminal-delete {
+.markdown-source-view.mod-cm6 .motto-command-delete-anchor > button.motto-delete-compact {
+  left: -20px;
+  inline-size: 24px;
+}
+
+.markdown-source-view.mod-cm6 .cm-line.motto-command-delete-anchor:not(.motto-command-line) > button.motto-command-delete:not(.motto-delete-outside, .motto-delete-compact) {
+  position: static;
+  inline-size: 24px;
+  block-size: 1lh;
+  margin-inline-end: 8px;
+}
+
+.markdown-source-view.mod-cm6 .cm-content > .motto-command-header > button.motto-command-delete {
   inset-block-start: 50%;
   translate: 0 -50%;
 }
 
-.motto-command-delete-anchor > .motto-terminal-delete > svg.svg-icon { width: 16px; height: 16px; }
+.markdown-source-view.mod-cm6 .motto-mobile-commands .cm-content:not(:focus) .motto-command-delete:not(:focus) {
+  display: none;
+}
+
+.markdown-source-view.mod-cm6 .cm-editor:not(.motto-mobile-commands) .motto-command-delete:not(
+  :hover, :focus-visible, .cm-content:focus > .motto-command-delete-editing > .motto-command-delete
+) {
+  opacity: 0;
+}
+
+.motto-command-delete > svg.svg-icon { width: 16px; height: 16px; }
+
+.markdown-source-view.mod-cm6 .cm-content:has(
+  button.motto-command-delete:hover, .motto-command-output > .motto-output-tools > button.motto-terminal-delete:hover
+) > .motto-delete-preview {
+  --motto-delete-preview-surface: color-mix(in srgb,
+    var(--text-error, #c63535) 16%, var(--motto-delete-preview-base, var(--code-background, var(--background-primary))));
+  background-color: var(--motto-delete-preview-surface);
+}
+
+.motto-delete-preview.motto-command-header { --motto-delete-preview-base: var(--motto-header-background); }
+.motto-delete-preview:is(.motto-command-output, .motto-command-output-source) {
+  --motto-delete-preview-base: var(--motto-output-base);
+  --motto-output-background: var(--motto-delete-preview-surface, var(--motto-output-base));
+}
+.motto-delete-preview.motto-expand-footer {
+  --motto-expand-surface: var(--motto-delete-preview-surface, var(--code-background));
+}
 
 .markdown-source-view.mod-cm6 .motto-terminal-delete:focus-visible {
   outline: 2px solid var(--interactive-accent);
@@ -1508,36 +1718,9 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
 }
 
 @media (hover: hover) {
-  .markdown-source-view.mod-cm6 .cm-content > .motto-command-delete-anchor > button.motto-terminal-delete:hover,
   .markdown-source-view.mod-cm6 .motto-output-tools > button.motto-terminal-delete:hover {
     color: var(--text-error);
     background: var(--background-modifier-hover);
-  }
-
-  .motto-command-delete-anchor > button.motto-terminal-delete {
-    --motto-delete-fade-duration: 120ms;
-    opacity: 0;
-    transition: opacity var(--motto-delete-fade-duration) ease-in;
-  }
-
-  .motto-command-delete-anchor:hover > button.motto-terminal-delete {
-    opacity: 1;
-    transition: opacity var(--motto-delete-fade-duration) ease-out 140ms;
-  }
-
-  .motto-command-delete-anchor > button.motto-terminal-delete:hover {
-    transition-delay: 0s;
-  }
-
-  .motto-command-delete-anchor:focus-within > button.motto-terminal-delete {
-    opacity: 1;
-    transition: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .motto-command-delete-anchor > button.motto-terminal-delete {
-    --motto-delete-fade-duration: 0s;
   }
 }
 
@@ -1566,6 +1749,11 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   .motto-command-header { flex-wrap: wrap; }
   .motto-command-header > .motto-header-title { flex: 1; }
   .motto-command-context { order: 1; flex: 0 0 100%; padding: 4px 15px 8px; }
-  .motto-command-row { grid-template-columns: 16px minmax(0, 1fr); gap: 8px 12px; }
-  .motto-command-row.motto-command-inline-prompt { grid-template-columns: fit-content(40%) minmax(0, 1fr); }
+  .motto-command-row:not(.motto-mobile-command-row) {
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .motto-command-row.motto-command-inline-prompt:not(.motto-mobile-command-row) {
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  }
 }

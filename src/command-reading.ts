@@ -1,3 +1,4 @@
+import { Platform } from 'obsidian';
 import type { CodeBlock, CommandSessionPosition } from './codeblock';
 import { commandBodyRanges, commandContinuationPrefixes, commandCopyText, formatCommandPrompt, splitCommands, type CommandRange } from './commands';
 import { cloneCodeRange, commandOutputPreview, commandPrompt, commandTools, highlightCode, inlinePromptColorClasses, outputBackgroundMixProperties, setOutputToggle } from './command-render';
@@ -5,7 +6,6 @@ import type { FoldState, MottoSettings } from './settings';
 import { destroyHippoSpeech } from './hippo-speech';
 import { createEl } from './dom';
 import { outputPreviewLineCount, type OutputState } from './folding';
-import type { SessionMenu } from './session-menu';
 import { terminalContinuationMatcher } from './terminal-continuation';
 
 export function matchesReadingCode(block: CodeBlock, renderedText?: string): boolean {
@@ -25,12 +25,11 @@ export class ReadingCommandView {
   private outputState: OutputState | undefined;
 
   constructor(
-    pre: HTMLElement, block: CodeBlock, wrappedCommands: Set<number>,
+    pre: HTMLElement, block: CodeBlock, commandWraps: Map<number, boolean>, sessionWrap: boolean | undefined,
     settings: Pick<MottoSettings, 'outputToggleStyles' | 'tapMyHippo' | 'commandSpacing' | 'colorInlinePrompts' |
       'terminalContinuationPatterns'>,
     foldState: FoldState, preview: number | undefined,
     outputState: OutputState | undefined, toggle?: () => void,
-    sessionMenu?: SessionMenu,
   ) {
     this.pre = pre;
     this.styles = settings.outputToggleStyles;
@@ -38,6 +37,7 @@ export class ReadingCommandView {
     this.outputState = outputState;
     this.expanded = foldState === 'expanded';
     this.tapMyHippo = settings.tapMyHippo;
+    const mobile = Platform.isMobile;
     const document = pre.ownerDocument;
     const view = this.view = createEl(document, 'div');
     view.className = `motto-command-view motto-command-spacing-${settings.commandSpacing}`;
@@ -72,18 +72,19 @@ export class ReadingCommandView {
       pre.classList.add('motto-command-native');
       destroyHippoSpeech(view);
       view.replaceChildren();
-      const renderRow = (command: CommandRange | undefined, first: boolean, toggleOutput?: () => void) => {
+      const renderRow = (command: CommandRange | undefined, toggleOutput?: () => void) => {
         const row = view.createDiv();
         row.className = 'motto-command-row';
+        row.classList.toggle('motto-mobile-command-row', mobile);
         const text = command ? commandCopyText(block, command, prefixes) : toggleOutput ? '' : null;
+        let commandPre: HTMLPreElement | null = null;
         if (command || toggleOutput) {
           row.classList.toggle('motto-command-inline-prompt', Boolean(prompt.inlineContext));
-          row.classList.toggle('motto-command-wrap', command !== undefined && wrappedCommands.has(command.from));
+          row.classList.toggle('motto-command-wrap', command !== undefined && (commandWraps.get(command.from) ?? sessionWrap ?? mobile));
           row.append(commandPrompt(document, prompt, command ? () => {
-            if (row.classList.toggle('motto-command-wrap')) wrappedCommands.add(command.from);
-            else wrappedCommands.delete(command.from);
+            commandWraps.set(command.from, row.classList.toggle('motto-command-wrap'));
           } : undefined));
-          const commandPre = row.createEl('pre');
+          commandPre = row.createEl('pre');
           if (command && code) {
             const commandCode = commandPre.createEl('code');
             commandCode.className = code.className;
@@ -105,14 +106,13 @@ export class ReadingCommandView {
         }
         const tools = commandTools(document, text, this.outputState?.open === true, this.styles,
           toggleOutput, this.tapMyHippo, this.partialOutput);
-        row.append(tools);
-        if (first) sessionMenu?.attach(view, tools);
+        row.insertBefore(tools, mobile || prompt.inlineContext ? commandPre : null);
       };
       for (const [index, command] of commands.entries()) {
         if (!code || command.from >= cutoff) continue;
-        renderRow(command, index === 0, index === commands.length - 1 && command.to <= cutoff ? toggle : undefined);
+        renderRow(command, index === commands.length - 1 && command.to <= cutoff ? toggle : undefined);
       }
-      if (commands.length === 0 && (toggle || sessionMenu)) renderRow(undefined, true, toggle);
+      if (commands.length === 0 && toggle) renderRow(undefined, toggle);
     };
     render();
     if (toggle) {
@@ -165,7 +165,10 @@ export class ReadingOutputView {
   setOpen(
     open: boolean, preview: number | undefined, expand: () => void,
     backgrounds: MottoSettings['outputBackgrounds'], session?: CommandSessionPosition,
-  ): void {
+  ): boolean {
+    const wasVisible = this.view?.element.hidden === false;
+    const visible = open && !this.pre.hidden;
+    const layoutChanged = visible !== wasVisible || (visible && this.preview !== preview);
     this.expand = expand;
     if (this.view && this.preview !== preview) {
       this.view.destroy();
@@ -181,8 +184,9 @@ export class ReadingOutputView {
       for (const [name, value] of outputBackgroundMixProperties(backgrounds)) this.view.element.style.setProperty(name, value);
       if (session) this.view.element.dataset.commandSession = session;
       else delete this.view.element.dataset.commandSession;
-      this.view.element.hidden = !open || this.pre.hidden;
+      this.view.element.hidden = !visible;
     }
+    return layoutChanged;
   }
 
   destroy(): void {

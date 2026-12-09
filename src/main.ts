@@ -116,7 +116,12 @@ export default class MottoCodeBlockPlugin extends Plugin {
           const view = this.app.workspace.getActiveViewOfType(MarkdownView);
           if (!view?.file) return false;
           if (view.getMode() === 'preview') {
-            if (!checking) reading.setNoteFolds(view.previewMode.containerEl, view.file.path, action);
+            if (!checking) {
+              const path = view.file.path;
+              reading.setNoteFolds(view.previewMode.containerEl, path, action, () => {
+                if (view.file?.path === path && view.getMode() === 'preview') view.previewMode.rerender(false);
+              });
+            }
             return true;
           }
           return this.editorHeaders?.setNoteFolds(view.editor, action, checking) ?? false;

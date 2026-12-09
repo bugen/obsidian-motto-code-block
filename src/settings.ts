@@ -10,6 +10,16 @@ export const LINE_NUMBER_MODES = ['default', 'always', 'none'] as const;
 export const FOLD_STATES = ['expanded', 'folded', 'partial'] as const;
 export const OUTPUT_TOGGLE_ICONS = ['eye', 'monitor', 'expand', 'book', 'chevron', 'hippo'] as const;
 export const COMMAND_SPACING_MODES = ['small', 'middle', 'large'] as const;
+export const SESSION_MENU_DISPLAYS = ['compact', 'above', 'header'] as const;
+export const SESSION_MENU_COLOR_FIELDS = ['background', 'stroke'] as const;
+
+const SESSION_MENU_COLOR_CSS = new Map([
+  ['accent', 'var(--interactive-accent)'], ['info', 'var(--color-blue)'], ['error', 'var(--text-error)'],
+  ['red', 'var(--color-red)'], ['orange', 'var(--color-orange)'], ['yellow', 'var(--color-yellow)'],
+  ['green', 'var(--color-green)'], ['cyan', 'var(--color-cyan)'], ['blue', 'var(--color-blue)'],
+  ['purple', 'var(--color-purple)'], ['pink', 'var(--color-pink)'],
+]);
+export const SESSION_MENU_COLOR_KEYWORDS = [...SESSION_MENU_COLOR_CSS.keys()];
 
 export type ColorMode = typeof COLOR_MODES[number];
 export type HeaderDisplayMode = typeof HEADER_DISPLAY_MODES[number];
@@ -17,6 +27,8 @@ export type LineNumberMode = typeof LINE_NUMBER_MODES[number];
 export type FoldState = typeof FOLD_STATES[number];
 export type OutputToggleIcon = typeof OUTPUT_TOGGLE_ICONS[number];
 export type CommandSpacing = typeof COMMAND_SPACING_MODES[number];
+export type SessionMenuDisplay = typeof SESSION_MENU_DISPLAYS[number];
+type SessionMenuColors = Record<typeof SESSION_MENU_COLOR_FIELDS[number], string>;
 
 export interface OutputBackgroundSettings {
   background: typeof OUTPUT_BACKGROUNDS[number];
@@ -60,6 +72,10 @@ export interface MottoSettings {
   terminalIgnoredCommandSuffixes: string;
   colorInlinePrompts: Record<ColorMode, boolean>;
   commandSpacing: CommandSpacing;
+  sessionMenuDisplay: SessionMenuDisplay;
+  sessionLabel: string;
+  sessionMenuColors: Record<ColorMode, SessionMenuColors>;
+  sessionOutputToggleIcons: Record<ColorMode, OutputToggleIcon>;
   tapMyHippo: boolean;
   showIcon: boolean;
   showLanguage: boolean;
@@ -99,6 +115,10 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   terminalIgnoredCommandSuffixes: '^C',
   colorInlinePrompts: { light: true, dark: true },
   commandSpacing: 'middle',
+  sessionMenuDisplay: 'compact',
+  sessionLabel: 'Session',
+  sessionMenuColors: { light: { background: '', stroke: '' }, dark: { background: '', stroke: '' } },
+  sessionOutputToggleIcons: { light: 'eye', dark: 'eye' },
   tapMyHippo: false,
   showIcon: true,
   showLanguage: true,
@@ -150,6 +170,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+}
+
+function normalizeSessionMenuColor(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const color = value.trim().toLowerCase();
+  if (color === '' || SESSION_MENU_COLOR_CSS.has(color) || /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/.test(color)) return color;
+  return undefined;
+}
+
+export function sessionMenuColorCss(color: string): string {
+  return SESSION_MENU_COLOR_CSS.get(color) ?? color;
 }
 
 function parseTerminalPatterns(
@@ -279,6 +310,21 @@ function parseHeaderStyle(data: unknown, mode: ColorMode): HeaderStyleSettings {
   return style;
 }
 
+function parseSessionMenuColors(data: unknown, mode: ColorMode): SessionMenuColors {
+  const colors = { ...DEFAULT_SETTINGS.sessionMenuColors[mode] };
+  if (!isRecord(data)) {
+    console.warn(`[Motto Code Block] Invalid setting "sessionMenuColors.${mode}"; using defaults.`);
+    return colors;
+  }
+  for (const field of SESSION_MENU_COLOR_FIELDS) {
+    if (!(field in data)) continue;
+    const color = normalizeSessionMenuColor(data[field]);
+    if (color !== undefined) colors[field] = color;
+    else console.warn(`[Motto Code Block] Invalid setting "sessionMenuColors.${mode}.${field}"; using its default.`);
+  }
+  return colors;
+}
+
 export function parseSettings(data: unknown): MottoSettings {
   const settings: MottoSettings = {
     ...DEFAULT_SETTINGS,
@@ -289,6 +335,11 @@ export function parseSettings(data: unknown): MottoSettings {
     terminalPromptPatterns: DEFAULT_SETTINGS.terminalPromptPatterns.map((pattern) => ({ ...pattern })),
     terminalContinuationPatterns: DEFAULT_SETTINGS.terminalContinuationPatterns.map((pattern) => ({ ...pattern })),
     colorInlinePrompts: { ...DEFAULT_SETTINGS.colorInlinePrompts },
+    sessionMenuColors: {
+      light: { ...DEFAULT_SETTINGS.sessionMenuColors.light },
+      dark: { ...DEFAULT_SETTINGS.sessionMenuColors.dark },
+    },
+    sessionOutputToggleIcons: { ...DEFAULT_SETTINGS.sessionOutputToggleIcons },
     headerStyles: {
       light: { ...DEFAULT_SETTINGS.headerStyles.light },
       dark: { ...DEFAULT_SETTINGS.headerStyles.dark },
@@ -350,6 +401,32 @@ export function parseSettings(data: unknown): MottoSettings {
   if ('commandSpacing' in data) {
     if (isChoice(data.commandSpacing, COMMAND_SPACING_MODES)) settings.commandSpacing = data.commandSpacing;
     else console.warn('[Motto Code Block] Invalid setting "commandSpacing"; using its default.');
+  }
+  if ('sessionMenuDisplay' in data) {
+    if (isChoice(data.sessionMenuDisplay, SESSION_MENU_DISPLAYS)) settings.sessionMenuDisplay = data.sessionMenuDisplay;
+    else console.warn('[Motto Code Block] Invalid setting "sessionMenuDisplay"; using its default.');
+  }
+  if ('sessionLabel' in data) {
+    if (typeof data.sessionLabel === 'string') settings.sessionLabel = data.sessionLabel;
+    else console.warn('[Motto Code Block] Invalid setting "sessionLabel"; using its default.');
+  }
+  if ('sessionMenuColors' in data) {
+    if (isRecord(data.sessionMenuColors)) {
+      for (const mode of COLOR_MODES) {
+        if (mode in data.sessionMenuColors) settings.sessionMenuColors[mode] = parseSessionMenuColors(data.sessionMenuColors[mode], mode);
+      }
+    } else console.warn('[Motto Code Block] Invalid setting "sessionMenuColors"; using defaults.');
+  }
+  if ('sessionOutputToggleIcons' in data) {
+    const icons = data.sessionOutputToggleIcons;
+    if (isRecord(icons)) {
+      for (const mode of COLOR_MODES) {
+        if (!(mode in icons)) continue;
+        const icon = icons[mode];
+        if (isChoice(icon, OUTPUT_TOGGLE_ICONS)) settings.sessionOutputToggleIcons[mode] = icon;
+        else console.warn(`[Motto Code Block] Invalid setting "sessionOutputToggleIcons.${mode}"; using its default.`);
+      }
+    } else console.warn('[Motto Code Block] Invalid setting "sessionOutputToggleIcons"; using defaults.');
   }
   if ('headerDisplay' in data) {
     if (isChoice(data.headerDisplay, HEADER_DISPLAY_MODES)) settings.headerDisplay = data.headerDisplay;

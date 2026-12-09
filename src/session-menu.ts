@@ -1,6 +1,10 @@
-import { Menu, setIcon, setTooltip } from 'obsidian';
+import type { EditorView } from '@codemirror/view';
+import { Menu, Notice, setIcon, setTooltip } from 'obsidian';
+import { appendOutputToggleIcon } from './command-render';
 import { createEl, createFragment } from './dom';
 import type { CodeBlock } from './codeblock';
+import { createTerminalIcon } from './render';
+import { COLOR_MODES, SESSION_MENU_COLOR_FIELDS, sessionMenuColorCss, type MottoSettings, type SessionMenuDisplay } from './settings';
 
 export type SessionOutputAction = 'open-outputs' | 'close-outputs' | 'reset-outputs';
 export type SessionPromptMode = 'hide' | 'inline' | 'header';
@@ -23,27 +27,132 @@ export interface SessionMenuActions {
   hasOutputs: boolean;
   hasCommands: boolean;
   changeOutputs(action: SessionOutputAction): void;
+  changeWrap(wrap: boolean): void;
   changePrompt(mode: SessionPromptMode): void;
   writePrompt?(mode: SessionPromptMode): void;
   editBoundaries?(): void;
   copyCommands(): void;
 }
 
+export interface SessionMenuPresentation {
+  display: SessionMenuDisplay;
+  label: string;
+  commandCount: number;
+  hasOutputs: boolean;
+  colors: MottoSettings['sessionMenuColors'];
+  outputToggleIcons: MottoSettings['sessionOutputToggleIcons'];
+}
+
+const outputs = [
+  ['open-outputs', 'Open all outputs'],
+  ['close-outputs', 'Close all outputs'],
+  ['reset-outputs', 'Reset output states'],
+] as const;
+
+const gutterGap = 6;
+const sessionButtonSize = 38;
+
+type EditorGutter = Pick<EditorView, 'scrollDOM' | 'scaleX' | 'scaleY' | 'requestMeasure'>;
+
 export class SessionMenu {
-  private readonly button: HTMLButtonElement;
+  readonly element: HTMLDivElement;
+  private readonly terminalIcon: HTMLSpanElement;
+  private readonly label: HTMLElement;
+  private readonly count: HTMLSpanElement;
+  private readonly controls: HTMLSpanElement;
+  private readonly trigger: HTMLButtonElement;
+  private readonly shortcuts: HTMLSpanElement;
+  private readonly outputButtons = new Map<'open-outputs' | 'close-outputs', HTMLButtonElement>();
+  private outputToggleIcons?: SessionMenuPresentation['outputToggleIcons'];
   private readonly resize: ResizeObserver;
-  private frame?: HTMLElement;
-  private editorHost: HTMLElement | undefined;
+  private readonly getActions: () => SessionMenuActions | undefined;
+  private readonly refocus: (() => void) | undefined;
+  private readonly editorGutter: EditorGutter | undefined;
+  private parent: HTMLElement | null = null;
   private bounds: HTMLElement[] = [];
   private menu: Menu | undefined;
   private readonly triggerPressesWhileOpen = new WeakSet<PointerEvent>();
 
-  constructor(document: Document, getActions: () => SessionMenuActions | undefined, refocus?: () => void) {
-    const button = this.button = createEl(document, 'button');
-    button.className = 'motto-command-button motto-session-menu';
+  constructor(
+    document: Document, presentation: SessionMenuPresentation, getActions: () => SessionMenuActions | undefined,
+    refocus?: () => void, editorGutter?: EditorGutter,
+  ) {
+    this.getActions = getActions;
+    this.refocus = refocus;
+    this.editorGutter = editorGutter;
+    const element = this.element = createEl(document, 'div');
+    element.className = 'motto-session-bar';
+    element.contentEditable = 'false';
+    element.setAttribute('role', 'group');
+    element.setAttribute('aria-label', 'Terminal session');
+    const heading = element.createSpan();
+    heading.className = 'motto-session-heading';
+    this.terminalIcon = createTerminalIcon(document);
+    heading.append(this.terminalIcon);
+    this.label = heading.createEl('strong');
+    this.label.className = 'motto-session-label';
+    this.count = heading.createSpan();
+    this.count.className = 'motto-session-count';
+    const controls = this.controls = element.createSpan();
+    controls.className = 'motto-session-controls';
+    this.shortcuts = controls.createSpan();
+    this.shortcuts.className = 'motto-session-shortcuts';
+    for (const [action, label] of outputs) {
+      if (action === 'reset-outputs') continue;
+      const button = this.createButton(this.shortcuts, label);
+      this.outputButtons.set(action, button);
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.actions()?.changeOutputs(action);
+      });
+    }
+    this.trigger = this.createMenuTrigger(controls);
+    this.resize = new ResizeObserver(() => this.placeButton());
+    this.update(presentation);
+  }
+
+  update({ display, label, commandCount, hasOutputs, colors, outputToggleIcons }: SessionMenuPresentation): void {
+    if (this.element.dataset.display !== display) this.menu?.hide();
+    this.element.dataset.display = display;
+    this.terminalIcon.hidden = display !== 'header';
+    this.shortcuts.hidden = display !== 'header';
+    if (this.label.textContent !== label) this.label.textContent = label;
+    this.label.hidden = label.trim() === '';
+    const countLabel = `${commandCount} ${commandCount === 1 ? 'command' : 'commands'}`;
+    if (this.count.textContent !== countLabel) this.count.textContent = countLabel;
+    for (const mode of COLOR_MODES) {
+      for (const field of SESSION_MENU_COLOR_FIELDS) {
+        this.trigger.style.setProperty(`--motto-session-menu-${mode}-${field}`, sessionMenuColorCss(colors[mode][field]));
+      }
+    }
+    for (const [action, button] of this.outputButtons) {
+      button.disabled = !hasOutputs;
+      if (this.outputToggleIcons !== outputToggleIcons) {
+        button.replaceChildren();
+        for (const mode of COLOR_MODES) appendOutputToggleIcon(button, mode, outputToggleIcons[mode], action === 'close-outputs');
+      }
+    }
+    this.outputToggleIcons = outputToggleIcons;
+  }
+
+  private actions(): SessionMenuActions | undefined {
+    const actions = this.getActions();
+    if (!actions) new Notice('Motto Code Block: This session is no longer available.');
+    return actions;
+  }
+
+  private createButton(parent: HTMLElement, label: string): HTMLButtonElement {
+    const button = parent.createEl('button');
+    button.className = 'motto-command-button';
     button.type = 'button';
-    const label = 'Session actions';
     button.setAttribute('aria-label', label);
+    setTooltip(button, label);
+    return button;
+  }
+
+  private createMenuTrigger(parent: HTMLElement): HTMLButtonElement {
+    const button = this.createButton(parent, 'Terminal session actions');
+    button.classList.add('motto-session-menu');
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
     const icon = button.createSvg('svg');
@@ -56,38 +165,39 @@ export class SessionMenu {
     lines.setAttribute('stroke', 'currentColor');
     lines.setAttribute('stroke-width', '2.1');
     lines.setAttribute('stroke-linecap', 'round');
-    setTooltip(button, label);
-    this.resize = new ResizeObserver(() => this.placeButton());
     let closeOnClick = false;
     button.addEventListener('pointerdown', (event) => {
       closeOnClick = this.triggerPressesWhileOpen.has(event);
     });
     button.addEventListener('click', (event) => {
       event.stopPropagation();
-      const closing = this.menu !== undefined || (event.detail > 0 && closeOnClick);
+      const closing = button.getAttribute('aria-expanded') === 'true' || (event.detail > 0 && closeOnClick);
       closeOnClick = false;
+      this.menu?.hide();
       if (closing) {
-        this.menu?.hide();
         button.focus({ preventScroll: true });
         return;
       }
-      const actions = getActions();
-      if (actions) this.show(actions, refocus);
+      const actions = this.actions();
+      if (actions) this.show(actions);
     });
+    return button;
   }
 
-  attach(frame: HTMLElement, controls: HTMLElement, editorHost?: HTMLElement): void {
-    if (this.button.parentElement !== controls) controls.append(this.button);
-    if (frame !== this.frame || editorHost !== this.editorHost) {
-      const previousTarget = this.editorHost ?? this.frame;
-      if (previousTarget !== (editorHost ?? frame)) previousTarget?.classList.remove('motto-session-menu-side');
-      this.disconnect();
-      this.frame = frame;
-      this.editorHost = editorHost;
-      this.resize.observe(frame);
-      const win = frame.ownerDocument.defaultView;
+  focus(): void {
+    this.trigger.focus({ preventScroll: true });
+  }
+
+  attach(): void {
+    const element = this.element;
+    if (element.parentElement !== this.parent) {
+      this.resize.disconnect();
+      this.bounds = [];
+      this.parent = element.parentElement;
+      this.resize.observe(element);
+      const win = element.ownerDocument.defaultView;
       if (win) {
-        for (let parent = frame.parentElement; parent; parent = parent.parentElement) {
+        for (let parent = this.editorGutter?.scrollDOM ?? this.parent; parent; parent = parent.parentElement) {
           if (parent.matches('.markdown-preview-view, .markdown-embed, .cm-scroller') ||
               /^(hidden|clip|auto|scroll)$/.test(win.getComputedStyle(parent).overflowX)) {
             this.bounds.push(parent);
@@ -100,47 +210,75 @@ export class SessionMenu {
     this.placeButton();
   }
 
-  mount(controls: HTMLElement): void {
-    controls.append(this.button);
+  private placeButton(): void {
+    const { element } = this;
+    const win = element.ownerDocument.defaultView;
+    if (!win) return;
+    const wasSide = element.classList.contains('motto-session-menu-side');
+    let side = false;
+    const scroller = this.editorGutter?.scrollDOM;
+    if (element.dataset.display === 'compact') {
+      const rect = element.getBoundingClientRect();
+      const rtl = win.getComputedStyle(element).direction === 'rtl';
+      const buffer = scroller && wasSide ? 0 : 4;
+      const scaleX = this.editorGutter?.scaleX || 1;
+      side = rect.width > 0 && this.availableSpace(rect, rtl) >= sessionButtonSize + gutterGap + buffer;
+      if (side && scroller) {
+        const viewport = scroller.getBoundingClientRect();
+        const scaleY = this.editorGutter?.scaleY || 1;
+        const left = rtl ? rect.left - (gutterGap + sessionButtonSize) * scaleX : rect.right + gutterGap * scaleX;
+        this.controls.style.left = `${(left - viewport.left) / scaleX - scroller.clientLeft + scroller.scrollLeft}px`;
+        this.controls.style.top = `${(rect.top - viewport.top) / scaleY + 1 - scroller.clientTop + scroller.scrollTop}px`;
+        this.moveControls(scroller);
+      }
+    }
+    if (!side && scroller && this.controls.parentElement !== element) {
+      this.controls.style.removeProperty('left');
+      this.controls.style.removeProperty('top');
+      this.moveControls(element);
+    }
+    if (side !== wasSide) {
+      element.classList.toggle('motto-session-menu-side', side);
+      if (scroller) {
+        if (side) element.setAttribute('aria-hidden', 'true');
+        else element.removeAttribute('aria-hidden');
+      }
+      this.editorGutter?.requestMeasure();
+    }
   }
 
-  private placeButton(): void {
-    const frame = this.frame;
-    const win = frame?.ownerDocument.defaultView;
-    if (!frame || !win) return;
-    const rect = frame.getBoundingClientRect();
-    const rtl = win.getComputedStyle(frame).direction === 'rtl';
-    const room = this.availableSpace(rect, rtl);
-    // CodeMirror owns the line's attributes. Use its widget for state and keep a fitting button in place near the threshold.
-    const target = this.editorHost ?? frame;
-    const buffer = this.editorHost && target.classList.contains('motto-session-menu-side') ? 0 : 4;
-    target.classList.toggle('motto-session-menu-side', rect.width > 0 && room >= 38 + 6 + buffer);
+  private moveControls(parent: HTMLElement): void {
+    if (this.controls.parentElement === parent) return;
+    const focused = this.trigger === this.element.ownerDocument.activeElement;
+    // Keep the gutter control outside CodeMirror's line and widget clipping.
+    this.controls.classList.toggle('motto-session-gutter', parent !== this.element);
+    parent.append(this.controls);
+    if (focused) this.trigger.focus({ preventScroll: true });
   }
 
   private availableSpace(rect: DOMRect, left: boolean): number {
-    const root = this.button.ownerDocument.documentElement;
+    const root = this.element.ownerDocument.documentElement;
+    const scale = this.editorGutter?.scaleX || 1;
     const edge = this.bounds.reduce((limit, element) => {
       if (!element.clientWidth) return limit;
-      const start = element.getBoundingClientRect().left + element.clientLeft;
-      return left ? Math.max(limit, start) : Math.min(limit, start + element.clientWidth);
+      const start = element.getBoundingClientRect().left + element.clientLeft * scale;
+      return left ? Math.max(limit, start) : Math.min(limit, start + element.clientWidth * scale);
     }, left ? 0 : root.clientWidth);
-    return left ? rect.left - edge : edge - rect.right;
+    return (left ? rect.left - edge : edge - rect.right) / scale;
   }
 
-  private show(actions: SessionMenuActions, refocus?: () => void): void {
+  private show(actions: SessionMenuActions): void {
+    const button = this.trigger;
     const menu = this.menu = new Menu().setUseNativeMenu(false);
     const run = (action: () => void) => () => {
       action();
-      if (this.button.isConnected) this.button.focus({ preventScroll: true });
-      else refocus?.();
+      if (button.isConnected) button.focus({ preventScroll: true });
+      else this.refocus?.();
     };
-    const output = (action: SessionOutputAction, title: string) => {
+    for (const [action, title] of outputs) {
       menu.addItem((item) => item.setTitle(title).setDisabled(!actions.hasOutputs)
         .onClick(run(() => actions.changeOutputs(action))));
-    };
-    output('open-outputs', 'Open all outputs');
-    output('close-outputs', 'Close all outputs');
-    output('reset-outputs', 'Reset output states');
+    }
     menu.addSeparator();
     const prompts = { hide: 'Hide', inline: 'Inline', header: 'Header' } as const;
     const write = actions.writePrompt?.bind(actions);
@@ -154,6 +292,11 @@ export class SessionMenu {
         .onClick(run(() => actions.changePrompt(mode))));
     }
     menu.addSeparator();
+    menu.addItem((item) => item.setTitle('Wrap all commands').setDisabled(!actions.hasCommands)
+      .onClick(run(() => actions.changeWrap(true))));
+    menu.addItem((item) => item.setTitle('Unwrap all commands').setDisabled(!actions.hasCommands)
+      .onClick(run(() => actions.changeWrap(false))));
+    menu.addSeparator();
     const edit = actions.editBoundaries?.bind(actions);
     if (edit) {
       menu.addItem((item) => item.setTitle(EDIT_SESSION_BOUNDARIES_LABEL).setIcon('pencil')
@@ -162,22 +305,22 @@ export class SessionMenu {
     }
     menu.addItem((item) => item.setTitle('Copy all commands').setIcon('copy').setDisabled(!actions.hasCommands)
       .onClick(run(() => actions.copyCommands())));
-    const document = this.button.ownerDocument;
+    const document = button.ownerDocument;
     const win = document.defaultView;
     // Obsidian may dismiss the menu on this press before the trigger receives its click.
     const rememberPress = (event: PointerEvent) => {
-      if (event.button === 0 && event.composedPath().includes(this.button)) this.triggerPressesWhileOpen.add(event);
+      if (event.button === 0 && event.composedPath().includes(button)) this.triggerPressesWhileOpen.add(event);
     };
     win?.addEventListener('pointerdown', rememberPress, true);
     menu.onHide(() => {
       win?.removeEventListener('pointerdown', rememberPress, true);
       if (this.menu !== menu) return;
       this.menu = undefined;
-      this.button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-expanded', 'false');
     });
-    this.button.setAttribute('aria-expanded', 'true');
-    const rect = this.button.getBoundingClientRect();
-    const rtl = win?.getComputedStyle(this.button).direction === 'rtl';
+    button.setAttribute('aria-expanded', 'true');
+    const rect = button.getBoundingClientRect();
+    const rtl = win?.getComputedStyle(button).direction === 'rtl';
     const beside = this.availableSpace(rect, rtl === true) >= 240;
     menu.showAtPosition(beside
       ? { x: rect.left, y: rect.top, width: rect.width, left: rtl }
@@ -185,7 +328,7 @@ export class SessionMenu {
   }
 
   private promptLabel(title: string, write: () => void): DocumentFragment {
-    const document = this.button.ownerDocument;
+    const document = this.element.ownerDocument;
     const label = createFragment(document);
     const row = label.createSpan();
     row.className = 'motto-session-prompt-label';
@@ -208,15 +351,10 @@ export class SessionMenu {
     return label;
   }
 
-  private disconnect(): void {
-    this.resize.disconnect();
-    this.bounds = [];
-  }
-
   destroy(): void {
     this.menu?.hide();
-    this.disconnect();
-    (this.editorHost ?? this.frame)?.classList.remove('motto-session-menu-side');
-    this.button.remove();
+    this.resize.disconnect();
+    this.controls.remove();
+    this.element.remove();
   }
 }
