@@ -112,8 +112,8 @@ Use `prompt` (short form `pmt`) to display a prompt exactly as written, such as 
 
 > [!TIP]
 > - Output blocks start closed by default. To show the output from the start, add `expand` to the output block.
-> - Hover over the prompt symbol to reveal the full prompt when it is hidden or shortened.
-> - Click the prompt symbol to toggle line wrapping for that command.
+> - Hover over the prompt to reveal the full prompt when it is hidden or shortened.
+> - Click the prompt to toggle line wrapping for that command.
 
 ### Multiple commands in a command block
 
