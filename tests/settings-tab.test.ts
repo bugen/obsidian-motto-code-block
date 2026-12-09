@@ -96,10 +96,28 @@ describe('settings tab', () => {
     const { row, change, saved } = fixture(true);
     const select = row('Session menu display').querySelector('select')!;
     expect(select.value).toBe('compact');
+    change('Session menu display', 'above');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionMenuDisplay).toBe('above'); });
     change('Session menu display', 'header');
     await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionMenuDisplay).toBe('header'); });
     change('Command blocks', false);
     await vi.waitFor(() => { expect(select.disabled).toBe(true); });
+  });
+
+  it('saves and resets the session label', async () => {
+    const { row, change, reset, saved } = fixture(true);
+    const name = 'Session label';
+    const input = row(name).querySelector('input')!;
+    expect(input.value).toBe('Session');
+    change(name, 'Terminal history');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionLabel).toBe('Terminal history'); });
+    change(name, '');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionLabel).toBe(''); });
+    reset(name);
+    await vi.waitFor(() => {
+      expect(saved[saved.length - 1]?.sessionLabel).toBe('Session');
+      expect(input.value).toBe('Session');
+    });
   });
 
   it('saves and resets session output icons separately for each theme', async () => {

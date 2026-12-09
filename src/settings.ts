@@ -10,7 +10,7 @@ export const LINE_NUMBER_MODES = ['default', 'always', 'none'] as const;
 export const FOLD_STATES = ['expanded', 'folded', 'partial'] as const;
 export const OUTPUT_TOGGLE_ICONS = ['eye', 'monitor', 'expand', 'book', 'chevron', 'hippo'] as const;
 export const COMMAND_SPACING_MODES = ['small', 'middle', 'large'] as const;
-export const SESSION_MENU_DISPLAYS = ['compact', 'header'] as const;
+export const SESSION_MENU_DISPLAYS = ['compact', 'above', 'header'] as const;
 export const SESSION_MENU_COLOR_FIELDS = ['background', 'stroke'] as const;
 
 const SESSION_MENU_COLOR_CSS = new Map([
@@ -73,6 +73,7 @@ export interface MottoSettings {
   colorInlinePrompts: Record<ColorMode, boolean>;
   commandSpacing: CommandSpacing;
   sessionMenuDisplay: SessionMenuDisplay;
+  sessionLabel: string;
   sessionMenuColors: Record<ColorMode, SessionMenuColors>;
   sessionOutputToggleIcons: Record<ColorMode, OutputToggleIcon>;
   tapMyHippo: boolean;
@@ -115,6 +116,7 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   colorInlinePrompts: { light: true, dark: true },
   commandSpacing: 'middle',
   sessionMenuDisplay: 'compact',
+  sessionLabel: 'Session',
   sessionMenuColors: { light: { background: '', stroke: '' }, dark: { background: '', stroke: '' } },
   sessionOutputToggleIcons: { light: 'eye', dark: 'eye' },
   tapMyHippo: false,
@@ -403,6 +405,10 @@ export function parseSettings(data: unknown): MottoSettings {
   if ('sessionMenuDisplay' in data) {
     if (isChoice(data.sessionMenuDisplay, SESSION_MENU_DISPLAYS)) settings.sessionMenuDisplay = data.sessionMenuDisplay;
     else console.warn('[Motto Code Block] Invalid setting "sessionMenuDisplay"; using its default.');
+  }
+  if ('sessionLabel' in data) {
+    if (typeof data.sessionLabel === 'string') settings.sessionLabel = data.sessionLabel;
+    else console.warn('[Motto Code Block] Invalid setting "sessionLabel"; using its default.');
   }
   if ('sessionMenuColors' in data) {
     if (isRecord(data.sessionMenuColors)) {

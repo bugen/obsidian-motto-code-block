@@ -79,7 +79,7 @@ export class MottoSettingsTab extends PluginSettingTab {
         type: 'group', heading: 'Command blocks', cls: 'motto-settings-section motto-settings-level-2',
         items: [
           this.customSettings('Command blocks', [
-            'Command languages', 'Color inline prompts', 'Command spacing', 'Session menu display',
+            'Command languages', 'Color inline prompts', 'Command spacing', 'Session menu display', 'Session label',
             'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
             'Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes',
           ], (parent) => this.addCommands(parent)),
@@ -211,8 +211,9 @@ export class MottoSettingsTab extends PluginSettingTab {
       'Vertical spacing between commands in the same block. Small keeps the original spacing; Middle is the default. Continued lines are unchanged.',
       COMMAND_SPACING_MODES, { small: 'Small', middle: 'Middle', large: 'Large' }, noCommands);
     this.addChoice(commands, 'sessionMenuDisplay', 'Session menu display',
-      'Compact: place the menu beside the first block when there is room, or above it otherwise. Header: always show a session header with quick actions.',
-      SESSION_MENU_DISPLAYS, { compact: 'Compact', header: 'Header' }, noCommands);
+      'Compact: use the right margin when there is room, or the top right otherwise. Above block: always use the top right. Header: always show a session header with quick actions.',
+      SESSION_MENU_DISPLAYS, { compact: 'Compact', above: 'Above block', header: 'Header' }, noCommands);
+    this.addSessionLabel(commands, noCommands);
     this.addThemeGroup(commands, (parent, mode, refresh) => this.addSessionMenuColors(parent, mode, refresh));
     this.addThemeGroup(commands, (parent, mode, refresh) => this.addSessionOutputToggleIcon(parent, mode, refresh));
     this.addTerminalPatterns(commands, 'terminalPromptPatterns', 'prompt',
@@ -220,6 +221,24 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addTerminalPatterns(commands, 'terminalContinuationPatterns', 'continuation',
       'Used for terminal paste and for displaying and copying multiline commands. Enter a JavaScript regular expression without / delimiters. Match only the prefix to remove, including its separator. Custom patterns apply to all shells and are tried before presets. Prompt-width indentation is recognized separately.');
     this.addIgnoredTerminalCommandSuffixes(commands);
+  }
+
+  private addSessionLabel(parent: HTMLElement, disabled: () => boolean): void {
+    const name = 'Session label';
+    const setting = this.createSetting(parent, name, disabled)
+      .setDesc('Text shown next to the command count. Leave blank to show only the count.');
+    setting.addText((text) => {
+      text.inputEl.setAttribute('aria-label', name);
+      text.setValue(this.motto.settings.sessionLabel);
+      text.inputEl.addEventListener('change', () => {
+        const sessionLabel = text.getValue();
+        void this.save((settings) => ({ ...settings, sessionLabel }));
+      });
+      setting.addExtraButton(this.resetButton(() => this.save(
+        (settings) => ({ ...settings, sessionLabel: DEFAULT_SETTINGS.sessionLabel }),
+        () => { text.setValue(this.motto.settings.sessionLabel); },
+      ), () => this.motto.settings.sessionLabel !== DEFAULT_SETTINGS.sessionLabel));
+    });
   }
 
   private addPromptColor(parent: HTMLElement, mode: ColorMode, refresh: () => void): void {

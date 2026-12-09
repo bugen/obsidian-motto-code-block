@@ -210,6 +210,7 @@ export class ReadingHeaders {
     const members = this.sessionMembers(mount);
     const presentation = {
       display: settings.sessionMenuDisplay,
+      label: settings.sessionLabel,
       commandCount: sessionCommandCopies(members, terminalContinuationMatcher(settings.terminalContinuationPatterns)).length,
       hasOutputs: members.some((block) => block.terminal?.output),
       colors: settings.sessionMenuColors,

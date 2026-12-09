@@ -220,7 +220,8 @@ class SessionMenuWidget extends WidgetType {
   }
 
   override eq(other: SessionMenuWidget): boolean {
-    return this.sameSession(other) && this.presentation.colors === other.presentation.colors &&
+    return this.sameSession(other) && this.presentation.label === other.presentation.label &&
+      this.presentation.colors === other.presentation.colors &&
       this.presentation.outputToggleIcons === other.presentation.outputToggleIcons;
   }
 
@@ -800,6 +801,7 @@ function decorate(
         block: true, side: -2,
         widget: new SessionMenuWidget(block.from, {
           display: settings.sessionMenuDisplay,
+          label: settings.sessionLabel,
           commandCount: sessionCommandCopies(members, continuation).length,
           hasOutputs: members.some((member) => member.terminal?.output),
           colors: settings.sessionMenuColors,

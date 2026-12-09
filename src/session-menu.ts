@@ -35,6 +35,7 @@ export interface SessionMenuActions {
 
 export interface SessionMenuPresentation {
   display: SessionMenuDisplay;
+  label: string;
   commandCount: number;
   hasOutputs: boolean;
   colors: MottoSettings['sessionMenuColors'];
@@ -55,6 +56,7 @@ type EditorGutter = Pick<EditorView, 'scrollDOM' | 'scaleX' | 'scaleY' | 'reques
 export class SessionMenu {
   readonly element: HTMLDivElement;
   private readonly terminalIcon: HTMLSpanElement;
+  private readonly label: HTMLElement;
   private readonly count: HTMLSpanElement;
   private readonly controls: HTMLSpanElement;
   private readonly trigger: HTMLButtonElement;
@@ -86,7 +88,8 @@ export class SessionMenu {
     heading.className = 'motto-session-heading';
     this.terminalIcon = createTerminalIcon(document);
     heading.append(this.terminalIcon);
-    heading.createEl('strong').textContent = 'Session';
+    this.label = heading.createEl('strong');
+    this.label.className = 'motto-session-label';
     this.count = heading.createSpan();
     this.count.className = 'motto-session-count';
     const controls = this.controls = element.createSpan();
@@ -107,11 +110,13 @@ export class SessionMenu {
     this.update(presentation);
   }
 
-  update({ display, commandCount, hasOutputs, colors, outputToggleIcons }: SessionMenuPresentation): void {
+  update({ display, label, commandCount, hasOutputs, colors, outputToggleIcons }: SessionMenuPresentation): void {
     if (this.element.dataset.display !== display) this.menu?.hide();
     this.element.dataset.display = display;
     this.terminalIcon.hidden = display !== 'header';
     this.shortcuts.hidden = display !== 'header';
+    if (this.label.textContent !== label) this.label.textContent = label;
+    this.label.hidden = label.trim() === '';
     const countLabel = `${commandCount} ${commandCount === 1 ? 'command' : 'commands'}`;
     if (this.count.textContent !== countLabel) this.count.textContent = countLabel;
     for (const mode of COLOR_MODES) {

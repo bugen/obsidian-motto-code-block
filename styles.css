@@ -827,7 +827,7 @@ body.theme-dark .motto-output-wide-dark {
 .markdown-source-view.mod-cm6 .cm-content > .motto-session-bar:not([hidden]) { display: flex; }
 
 .motto-session-bar[hidden],
-.motto-session-bar .motto-terminal-icon[hidden],
+.motto-session-bar :is(.motto-terminal-icon, .motto-session-label)[hidden],
 .motto-session-shortcuts[hidden] { display: none; }
 .motto-session-bar[data-display="header"] {
   flex-wrap: wrap;
@@ -843,13 +843,17 @@ body.theme-dark .motto-output-wide-dark {
   gap: 6px;
 }
 .motto-session-heading { flex-wrap: wrap; }
+.motto-session-label { min-width: 0; overflow-wrap: anywhere; }
 .motto-session-bar[data-display="header"] .motto-session-controls { margin-inline-start: auto; }
 .motto-session-bar .motto-terminal-icon {
   --motto-header-icon-size: 18px;
   --motto-terminal-color: var(--interactive-accent);
 }
 .motto-session-count { color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); }
-.motto-session-bar[data-display="compact"] .motto-session-count::before { content: "\00b7"; margin-inline-end: 6px; }
+.motto-session-bar:not([data-display="header"]) .motto-session-label:not([hidden]) + .motto-session-count::before {
+  content: "\00b7";
+  margin-inline-end: 6px;
+}
 .motto-session-shortcuts { gap: 2px; }
 .motto-session-shortcuts > button.motto-command-button { width: 28px; height: 28px; padding-inline: 2px; }
 .motto-session-shortcuts > button.motto-command-button:disabled { opacity: 0.45; cursor: default; }

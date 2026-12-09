@@ -7,10 +7,19 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe('saved settings', () => {
   it('defaults the session menu to compact and validates the saved display', () => {
     expect(parseSettings({}).sessionMenuDisplay).toBe('compact');
+    expect(parseSettings({ sessionMenuDisplay: 'above' }).sessionMenuDisplay).toBe('above');
     expect(parseSettings({ sessionMenuDisplay: 'header' }).sessionMenuDisplay).toBe('header');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(parseSettings({ sessionMenuDisplay: 'inline' }).sessionMenuDisplay).toBe('compact');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuDisplay"'));
+  });
+
+  it('preserves a saved session label, including an empty one', () => {
+    expect(parseSettings({ sessionLabel: 'Operations' }).sessionLabel).toBe('Operations');
+    expect(parseSettings({ sessionLabel: '' }).sessionLabel).toBe('');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ sessionLabel: false }).sessionLabel).toBe('Session');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionLabel"'));
   });
 
   it('loads session output icons independently and falls back only for invalid theme values', () => {

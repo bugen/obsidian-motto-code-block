@@ -395,7 +395,7 @@ describe('reading mode headers', () => {
     expect(last.section.querySelector('.motto-command-context')).toBeNull();
   });
 
-  it('switches the first session block between the gutter, compact heading, and full header', async () => {
+  it('switches between the gutter, always above the first block, and full header', async () => {
     const { renderer, context, updateSettings } = fixture('```bash cmd user:demo\npwd\n```\n```bash cmd\nls\n```');
     const pane = document.body.createDiv();
     pane.className = 'markdown-preview-view';
@@ -416,6 +416,8 @@ describe('reading mode headers', () => {
     await renderer.process(first.section, context);
     const button = first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!;
     const bar = first.section.querySelector<HTMLElement>('.motto-session-bar')!;
+    const label = bar.querySelector<HTMLElement>('.motto-session-label')!;
+    expect(label.textContent).toBe('Session');
     expect(pane.querySelectorAll('.motto-session-menu')).toHaveLength(1);
     expect(bar.nextElementSibling?.classList.contains('motto-command-header')).toBe(true);
     expect(button.closest('.motto-session-menu-side')).not.toBeNull();
@@ -439,9 +441,20 @@ describe('reading mode headers', () => {
     Menu.active?.hide();
 
     width.mockReturnValue(1000);
-    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
+    const sessionLabel = '<history>';
+    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'above', sessionLabel });
+    expect(button.closest('.motto-session-menu-side')).toBeNull();
+    expect(label.textContent).toBe(sessionLabel);
+    expect(label.childElementCount).toBe(0);
+    expect(bar.querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(true);
+    width.mockReturnValue(647);
+    await renderer.process(first.section, context);
+    expect(button.closest('.motto-session-menu-side')).toBeNull();
+
+    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header', sessionLabel });
     expect(bar.querySelector('.motto-session-menu')).toBe(button);
     expect(button.closest('.motto-session-menu-side')).toBeNull();
+    expect(label.textContent).toBe(sessionLabel);
     const sessionIcon = bar.querySelector<HTMLElement>('.motto-terminal-icon')!;
     const blockIcon = first.section.querySelector<HTMLElement>('.motto-command-header .motto-terminal-icon')!;
     expect(sessionIcon.style.maskImage).toBe(blockIcon.style.maskImage);
@@ -451,6 +464,7 @@ describe('reading mode headers', () => {
     expect(shortcuts.querySelectorAll('button:disabled')).toHaveLength(2);
     updateSettings(parseSettings({
       sessionMenuDisplay: 'header',
+      sessionLabel: '',
       sessionOutputToggleIcons: { light: 'monitor', dark: 'chevron' },
       outputToggleStyles: { light: { icon: 'book', reverseIcons: true }, dark: { icon: 'hippo' } },
     }));
@@ -458,6 +472,8 @@ describe('reading mode headers', () => {
       .map((icon) => icon.getAttribute('data-icon'));
     expect(icons('light')).toEqual(['monitor', 'monitor-off']);
     expect(icons('dark')).toEqual(['chevron-down', 'chevron-up']);
+    expect(label.hidden).toBe(true);
+    expect(bar.querySelector('.motto-session-count')?.textContent).toBe('2 commands');
   });
 
   it('updates and clears the colors of the existing session menu while it is open', async () => {
