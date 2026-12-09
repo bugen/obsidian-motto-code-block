@@ -664,6 +664,10 @@ describe('live preview headers', () => {
       await measure();
       expect(placement()).toBe(true);
       menu.focus();
+      updateSettings(parseSettings({ sessionMenuColors: { light: { background: 'error' }, dark: { stroke: '#c04a72' } } }));
+      expect(view.scrollDOM.querySelector(':scope > .motto-session-gutter .motto-session-menu')).toBe(menu);
+      expect(menu.style.getPropertyValue('--motto-session-menu-light-background')).toBe('var(--text-error)');
+      expect(menu.style.getPropertyValue('--motto-session-menu-dark-stroke')).toBe('#c04a72');
       paneWidth = 543;
       await measure();
       expect(placement()).toBe(false);

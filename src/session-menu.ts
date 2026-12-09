@@ -4,7 +4,7 @@ import { appendOutputToggleIcon } from './command-render';
 import { createEl, createFragment } from './dom';
 import type { CodeBlock } from './codeblock';
 import { createTerminalIcon } from './render';
-import { COLOR_MODES, type MottoSettings, type SessionMenuDisplay } from './settings';
+import { COLOR_MODES, SESSION_MENU_COLOR_FIELDS, sessionMenuColorCss, type MottoSettings, type SessionMenuDisplay } from './settings';
 
 export type SessionOutputAction = 'open-outputs' | 'close-outputs' | 'reset-outputs';
 export type SessionPromptMode = 'hide' | 'inline' | 'header';
@@ -37,6 +37,7 @@ export interface SessionMenuPresentation {
   display: SessionMenuDisplay;
   commandCount: number;
   hasOutputs: boolean;
+  colors: MottoSettings['sessionMenuColors'];
   outputToggleIcons: MottoSettings['sessionOutputToggleIcons'];
 }
 
@@ -106,13 +107,18 @@ export class SessionMenu {
     this.update(presentation);
   }
 
-  update({ display, commandCount, hasOutputs, outputToggleIcons }: SessionMenuPresentation): void {
+  update({ display, commandCount, hasOutputs, colors, outputToggleIcons }: SessionMenuPresentation): void {
     if (this.element.dataset.display !== display) this.menu?.hide();
     this.element.dataset.display = display;
     this.terminalIcon.hidden = display !== 'header';
     this.shortcuts.hidden = display !== 'header';
     const countLabel = `${commandCount} ${commandCount === 1 ? 'command' : 'commands'}`;
     if (this.count.textContent !== countLabel) this.count.textContent = countLabel;
+    for (const mode of COLOR_MODES) {
+      for (const field of SESSION_MENU_COLOR_FIELDS) {
+        this.trigger.style.setProperty(`--motto-session-menu-${mode}-${field}`, sessionMenuColorCss(colors[mode][field]));
+      }
+    }
     for (const [action, button] of this.outputButtons) {
       button.disabled = !hasOutputs;
       if (this.outputToggleIcons !== outputToggleIcons) {

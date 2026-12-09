@@ -125,6 +125,56 @@ describe('settings tab', () => {
     });
   });
 
+  it('saves session menu colors from the dropdown and picker independently by theme', async () => {
+    const { row, change, reset, saved } = fixture(true);
+    const background = 'Session menu background color';
+    const stroke = 'Session menu stroke color';
+    const colors = () => saved[saved.length - 1]?.sessionMenuColors;
+    const select = (name: string) => row(name).querySelector('select')!;
+    const picker = (name: string) => row(name).querySelector<HTMLInputElement>('input[type="color"]');
+    expect(select(background).value).toBe('default');
+    expect(picker(background)).toBeNull();
+    change(background, 'custom');
+    await vi.waitFor(() => { expect(picker(background)).not.toBeNull(); });
+    const input = picker(background)!;
+    input.value = '#aabbcc';
+    input.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => { expect(colors()?.light.background).toBe('#aabbcc'); });
+    change(stroke, 'accent');
+    await vi.waitFor(() => { expect(colors()?.light.stroke).toBe('accent'); });
+    expect(picker(stroke)).toBeNull();
+    change('Editing theme', 'dark');
+    await vi.waitFor(() => { expect(select(stroke).value).toBe('default'); });
+    change(stroke, 'error');
+    await vi.waitFor(() => { expect(colors()?.dark.stroke).toBe('error'); });
+    reset(stroke);
+    await vi.waitFor(() => {
+      expect(select(stroke).value).toBe('default');
+      expect(colors()).toEqual({ light: { background: '#aabbcc', stroke: 'accent' }, dark: { background: '', stroke: '' } });
+    });
+    change('Editing theme', 'light');
+    await vi.waitFor(() => { expect(picker(background)?.value).toBe('#aabbcc'); });
+    change(background, 'default');
+    await vi.waitFor(() => {
+      expect(picker(background)).toBeNull();
+      expect(colors()?.light).toEqual({ background: '', stroke: 'accent' });
+    });
+  });
+
+  it.each([
+    ['#abc', '#aabbcc'], ['#a2c8', '#aa22cc'], ['#11223380', '#112233'],
+  ])('keeps saved session color %s until the picker is edited', (color, rgb) => {
+    const { plugin, tab, row, save } = fixture();
+    plugin.settings = parseSettings({ sessionMenuColors: { light: { background: color, stroke: 'pink' } } });
+    tab.display();
+    const background = row('Session menu background color');
+    expect(background.querySelector('select')?.value).toBe('custom');
+    expect(background.querySelector<HTMLInputElement>('input[type="color"]')?.value).toBe(rgb);
+    expect(row('Session menu stroke color').querySelector('select')?.value).toBe('pink');
+    expect(plugin.settings.sessionMenuColors.light.background).toBe(color);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('falls back to legacy refresh when the declarative API version is unavailable', async () => {
     const { plugin, tab, save, change, row } = fixture(true);
     vi.spyOn(obsidian, 'requireApiVersion').mockReturnValue(false);
@@ -340,7 +390,8 @@ describe('settings tab', () => {
     expect(marked()).toEqual([
       'Icon size', 'Language label style', 'Header background', 'Custom background color',
       'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color', 'Color inline prompts',
-      'Session output toggle icon', 'Output background', 'Output background amount',
+      'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
+      'Output background', 'Output background amount',
       'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color',
     ]);
     expect(row('Icon size').querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Light');

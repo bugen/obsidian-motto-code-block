@@ -22,6 +22,21 @@ describe('saved settings', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionOutputToggleIcons.light"'));
   });
 
+  it('normalizes session menu colors and keeps the default for invalid fields', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { sessionMenuColors } = parseSettings({
+      sessionMenuColors: {
+        light: { background: ' #A2C8 ', stroke: ' Pink ' },
+        dark: { background: '#12345', stroke: 'INFO' },
+      },
+    });
+    expect(sessionMenuColors).toEqual({
+      light: { background: '#a2c8', stroke: 'pink' },
+      dark: { background: '', stroke: 'info' },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuColors.dark.background"'));
+  });
+
   it('migrates ordered prompt patterns and preserves each enabled state on reload', () => {
     const settings = parseSettings({ terminalPromptPatterns: '^first\\$\r\n\r\n^second\\$' });
     expect(settings.terminalPromptPatterns.slice(0, 2).map(({ source, enabled }) => [source, enabled])).toEqual([

@@ -854,15 +854,32 @@ body.theme-dark .motto-output-wide-dark {
 .motto-session-shortcuts > button.motto-command-button { width: 28px; height: 28px; padding-inline: 2px; }
 .motto-session-shortcuts > button.motto-command-button:disabled { opacity: 0.45; cursor: default; }
 .motto-session-controls > button.motto-session-menu {
+  --motto-session-menu-default-background: var(--background-secondary);
+  --motto-session-menu-background: var(--motto-session-menu-light-background);
+  --motto-session-menu-stroke: var(--motto-session-menu-light-stroke);
+  --motto-session-menu-hover-tint: black;
   width: 38px;
   height: 38px;
   padding: 0;
   border-radius: 50%;
-  background: var(--background-secondary);
+  background-color: var(--motto-session-menu-background, var(--motto-session-menu-default-background));
+  color: var(--motto-session-menu-stroke, var(--text-muted));
+}
+body.theme-dark .motto-session-controls > button.motto-session-menu {
+  --motto-session-menu-background: var(--motto-session-menu-dark-background);
+  --motto-session-menu-stroke: var(--motto-session-menu-dark-stroke);
+  --motto-session-menu-hover-tint: white;
 }
 .motto-session-controls > button.motto-session-menu svg.svg-icon { width: 18px; height: 18px; }
-.motto-session-bar[data-display="header"] .motto-session-menu { background: var(--background-primary); }
-.motto-session-controls > button.motto-session-menu:is(:hover, [aria-expanded="true"]),
+.motto-session-bar[data-display="header"] .motto-session-menu {
+  --motto-session-menu-default-background: var(--background-primary);
+}
+.motto-session-controls > button.motto-session-menu:is(:hover, [aria-expanded="true"]) {
+  --motto-session-menu-hover-background: color-mix(in srgb, var(--motto-session-menu-background), var(--motto-session-menu-hover-tint) 15%);
+  --motto-session-menu-hover-stroke: color-mix(in srgb, var(--motto-session-menu-stroke), var(--motto-session-menu-hover-tint) 15%);
+  background-color: var(--motto-session-menu-hover-background, var(--background-modifier-hover));
+  color: var(--motto-session-menu-hover-stroke, var(--text-normal));
+}
 .motto-session-shortcuts > button.motto-command-button:not(:disabled):hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);

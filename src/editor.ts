@@ -220,7 +220,8 @@ class SessionMenuWidget extends WidgetType {
   }
 
   override eq(other: SessionMenuWidget): boolean {
-    return this.sameSession(other) && this.presentation.outputToggleIcons === other.presentation.outputToggleIcons;
+    return this.sameSession(other) && this.presentation.colors === other.presentation.colors &&
+      this.presentation.outputToggleIcons === other.presentation.outputToggleIcons;
   }
 
   override updateDOM(element: HTMLElement, _view: EditorView, previous: SessionMenuWidget): boolean {
@@ -801,6 +802,7 @@ function decorate(
           display: settings.sessionMenuDisplay,
           commandCount: sessionCommandCopies(members, continuation).length,
           hasOutputs: members.some((member) => member.terminal?.output),
+          colors: settings.sessionMenuColors,
           outputToggleIcons: settings.sessionOutputToggleIcons,
         }, getSessionActions),
       }).range(block.from));

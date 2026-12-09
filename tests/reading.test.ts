@@ -460,6 +460,26 @@ describe('reading mode headers', () => {
     expect(icons('dark')).toEqual(['chevron-down', 'chevron-up']);
   });
 
+  it('updates and clears the colors of the existing session menu while it is open', async () => {
+    const settings = { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' } as const;
+    const { renderer, context, updateSettings } = fixture('```bash cmd\npwd\n```\n```bash cmd\nls\n```', settings);
+    const first = block('pwd', 'bash');
+    await renderer.process(first.section, context);
+    const button = first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!;
+    const color = (key: string) => button.style.getPropertyValue(`--motto-session-menu-${key}`);
+    button.click();
+    updateSettings({
+      ...settings, sessionMenuColors: { light: { background: '', stroke: 'accent' }, dark: { background: 'pink', stroke: '' } },
+    });
+    expect(first.section.querySelector('.motto-session-menu')).toBe(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(color('light-stroke')).toBe('var(--interactive-accent)');
+    expect(color('dark-background')).toBe('var(--color-pink)');
+    updateSettings(settings);
+    expect(color('light-stroke')).toBe('');
+    expect(color('dark-background')).toBe('');
+  });
+
   it('opens, closes and resets only the chosen session, including outputs mounted later', async () => {
     const { renderer, context } = fixture([
       '```bash cmd fold\npwd\n```',

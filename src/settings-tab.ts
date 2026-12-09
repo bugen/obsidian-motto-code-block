@@ -8,7 +8,8 @@ import { compilePromptPatterns, type TerminalPromptPattern } from './terminal-pr
 import {
   COLOR_MODES, COMMAND_SPACING_MODES, DEFAULT_SETTINGS, FOLD_STATES, HEADER_BACKGROUNDS, HEADER_DISPLAY_MODES,
   ICON_SIZES, LANGUAGE_LABEL_STYLES, LINE_NUMBER_MODES, MAX_OUTPUT_BACKGROUND_AMOUNT, MAX_OUTPUT_BACKGROUND_LIGHTNESS,
-  OUTPUT_BACKGROUNDS, OUTPUT_TOGGLE_ICONS, SESSION_MENU_DISPLAYS, isChoice, isPositiveInteger, isTintedOutputBackground, normalizeLanguageList,
+  OUTPUT_BACKGROUNDS, OUTPUT_TOGGLE_ICONS, SESSION_MENU_COLOR_KEYWORDS, SESSION_MENU_DISPLAYS,
+  isChoice, isPositiveInteger, isTintedOutputBackground, normalizeLanguageList,
   type ColorMode, type HeaderStyleSettings, type MottoSettings, type OutputBackgroundSettings, type OutputToggleIcon, type OutputToggleStyleSettings,
 } from './settings';
 
@@ -17,6 +18,17 @@ type ThemeRenderer = (parent: HTMLElement, mode: ColorMode, refresh: () => void)
 
 const OUTPUT_TOGGLE_ICON_OPTIONS: Record<OutputToggleIcon, string> = {
   eye: 'Eye', monitor: 'Monitor', expand: 'Expand / collapse', book: 'Book', chevron: 'Up / down chevrons', hippo: 'Hippo',
+};
+
+const SESSION_MENU_COLOR_OPTIONS = {
+  default: 'Default',
+  ...Object.fromEntries(SESSION_MENU_COLOR_KEYWORDS.map((keyword) => [keyword, keyword.charAt(0).toUpperCase() + keyword.slice(1)])),
+  custom: 'Custom color',
+};
+
+const INITIAL_SESSION_MENU_CUSTOM_COLORS: MottoSettings['sessionMenuColors'] = {
+  light: { background: '#efefef', stroke: '#5c5c5c' },
+  dark: { background: '#262626', stroke: '#b3b3b3' },
 };
 
 export class MottoSettingsTab extends PluginSettingTab {
@@ -67,7 +79,8 @@ export class MottoSettingsTab extends PluginSettingTab {
         type: 'group', heading: 'Command blocks', cls: 'motto-settings-section motto-settings-level-2',
         items: [
           this.customSettings('Command blocks', [
-            'Command languages', 'Color inline prompts', 'Command spacing', 'Session menu display', 'Session output toggle icon',
+            'Command languages', 'Color inline prompts', 'Command spacing', 'Session menu display',
+            'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
             'Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes',
           ], (parent) => this.addCommands(parent)),
           this.customSettings('Output', [
@@ -200,6 +213,7 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addChoice(commands, 'sessionMenuDisplay', 'Session menu display',
       'Compact: place the menu beside the first block when there is room, or above it otherwise. Header: always show a session header with quick actions.',
       SESSION_MENU_DISPLAYS, { compact: 'Compact', header: 'Header' }, noCommands);
+    this.addThemeGroup(commands, (parent, mode, refresh) => this.addSessionMenuColors(parent, mode, refresh));
     this.addThemeGroup(commands, (parent, mode, refresh) => this.addSessionOutputToggleIcon(parent, mode, refresh));
     this.addTerminalPatterns(commands, 'terminalPromptPatterns', 'prompt',
       'Used to detect pasted prompts and extract fields from saved prompts. Enter a JavaScript regular expression without / delimiters. Match through the final $, #, % or >, excluding following whitespace. Use named groups user, host, and cwd to extract fields. Custom patterns are tried before presets.');
@@ -221,6 +235,43 @@ export class MottoSettingsTab extends PluginSettingTab {
         () => update(DEFAULT_SETTINGS.colorInlinePrompts[mode], refresh),
         () => this.motto.settings.colorInlinePrompts[mode] !== DEFAULT_SETTINGS.colorInlinePrompts[mode],
       ));
+  }
+
+  private addSessionMenuColors(parent: HTMLElement, mode: ColorMode, refresh: () => void): void {
+    const disabled = () => !this.motto.settings.commandBlocks;
+    for (const [field, name] of [
+      ['background', 'Session menu background color'], ['stroke', 'Session menu stroke color'],
+    ] as const) {
+      const current = () => this.motto.settings.sessionMenuColors[mode][field];
+      const color = current();
+      const custom = color.startsWith('#');
+      const defaultColor = DEFAULT_SETTINGS.sessionMenuColors[mode][field];
+      const saveColor = (color: string, afterSave?: () => void) => this.save((settings) => ({
+        ...settings, sessionMenuColors: {
+          ...settings.sessionMenuColors, [mode]: { ...settings.sessionMenuColors[mode], [field]: color },
+        },
+      }), afterSave);
+      const setting = this.createSetting(parent, name, disabled, mode)
+        .setDesc('Use the default theme color, a theme keyword, or choose a custom color.');
+      setting.addDropdown((dropdown) => {
+        dropdown.selectEl.setAttribute('aria-label', name);
+        dropdown.addOptions(SESSION_MENU_COLOR_OPTIONS).setValue(custom ? 'custom' : color || 'default').onChange((value) => {
+          if (value === 'custom') return saveColor(INITIAL_SESSION_MENU_CUSTOM_COLORS[mode][field], refresh);
+          if (value === 'default') return saveColor(defaultColor, refresh);
+          if (!isChoice(value, SESSION_MENU_COLOR_KEYWORDS)) return this.invalidChoice();
+          return saveColor(value, refresh);
+        });
+      });
+      if (custom) {
+        // Keep any saved alpha until the picker writes a new RGB value.
+        const rgb = color.length < 6 ? color.slice(1, 4).replace(/./g, '$&$&') : color.slice(1, 7);
+        setting.addColorPicker((picker) => {
+          picker.setValue(`#${rgb}`).onChange((value) => saveColor(value));
+        });
+        setting.controlEl.querySelector('input[type="color"]')?.setAttribute('aria-label', `Pick ${name.toLowerCase()}`);
+      }
+      setting.addExtraButton(this.resetButton(() => saveColor(defaultColor, refresh), () => current() !== defaultColor));
+    }
   }
 
   private addSessionOutputToggleIcon(parent: HTMLElement, mode: ColorMode, refresh: () => void): void {
