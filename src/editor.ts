@@ -843,6 +843,11 @@ function decorate(
         if (showDelete) decorateCommandDeletion(decorations, state.doc.line(bodyLine).from, block.from, editing, remove);
         continue;
       }
+      // Newly revealed lines may not yet have Obsidian's background decorations.
+      if (preview === undefined && !block.unclosed) {
+        decorations.push(Decoration.line({ class: 'HyperMD-codeblock-bg HyperMD-codeblock-end-bg' })
+          .range(state.doc.line(block.endLine + 1).from));
+      }
       const commands = splitCommands(block.text, block.language, terminal.multi);
       const prefixes = commandContinuationPrefixes(block, terminalContinuationMatcher(settings.terminalContinuationPatterns));
       const prefixesByLine = new Map(prefixes.map((prefix) => [prefix.line, prefix]));
@@ -902,7 +907,7 @@ function decorate(
         }
         const withToggle = output !== undefined && lastCommand?.startLine === line && lastCommand.endLine < count;
         decorations.push(Decoration.line({ attributes: {
-          class: `motto-command-line${wrap === undefined ? '' : wrap ? ' motto-command-wrap' : ' motto-command-nowrap'}` +
+          class: `motto-command-line HyperMD-codeblock-bg${wrap === undefined ? '' : wrap ? ' motto-command-wrap' : ' motto-command-nowrap'}` +
             (prompt.inlineContext ? ' motto-command-inline-prompt' : '') +
             (menu && first?.startLine === line ? ' motto-command-menu-line' : '') +
             (withToggle && toggleWidthClasses ? ` ${toggleWidthClasses}` : ''),

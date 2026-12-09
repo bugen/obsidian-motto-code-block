@@ -917,6 +917,24 @@ describe('live preview headers', () => {
     expect(footer()).toBeNull();
   });
 
+  it.each([false, true])('keeps the Command Block background through the closing fence after Show all (mobile=%s)', (mobile) => {
+    Platform.isMobile = mobile;
+    const doc = 'Intro\n\n```sh cmd -p sato@localhost:/home/sato$ title:test -m expand:3\nls\nls\npwd\ntest\nsss\n```\n\nAfter';
+    const { view } = fixture(true, doc);
+    const rows = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((row) => row.textContent);
+    const background = () => [...view.contentDOM.querySelectorAll('.HyperMD-codeblock-bg')].map((line) => line.textContent);
+    const closing = () => view.contentDOM.querySelector('.HyperMD-codeblock-end-bg');
+    const selection = view.state.selection;
+    expect(rows()).toEqual(['$ls', '$ls', '$pwd']);
+    expect(closing()).toBeNull();
+    view.contentDOM.querySelector<HTMLButtonElement>('.motto-expand-button')!.click();
+    expect(rows()).toEqual(['$ls', '$ls', '$pwd', '$test', '$sss']);
+    expect(background()).toEqual([...rows(), '```']);
+    expect(closing()?.textContent).toBe('```');
+    expect(view.state.selection.eq(selection)).toBe(true);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
   it('shows a prompt at the cursor immediately after inserting an empty command line', () => {
     const doc = 'Intro\n\n```sh cmd multi\npwd\n```';
     const { view } = fixture(true, doc);
