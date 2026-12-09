@@ -246,7 +246,7 @@ describe('reading mode headers', () => {
     };
     const structured = await process('pwd');
     expect(structured.textContent).toBe('(dev) alice@server:~/work$');
-    expect(structured.querySelector('.motto-command-prompt-symbol')?.getAttribute('aria-label'))
+    expect(structured.querySelector('.motto-command-prompt-content')?.getAttribute('aria-label'))
       .toBe('(dev) alice@server:~/work$');
     expect(Array.from(structured.querySelector('.motto-command-prompt-context')!.children, (field) =>
       [field.textContent, getComputedStyle(field).color])).toEqual([['alice', user], ['server', host], ['~/work', cwd]]);
@@ -366,10 +366,11 @@ describe('reading mode headers', () => {
     expect(getComputedStyle(commandView(last)).marginBlockStart).toBe('0');
     const prompt = last.section.querySelector<HTMLButtonElement>('.motto-command-prompt')!;
     expect(prompt.textContent).toBe('root@server:/work#');
-    expect(prompt.lastElementChild?.getAttribute('aria-label')).toBe('root@server:/work#');
+    expect(prompt.querySelector('.motto-command-prompt-content')?.getAttribute('aria-label')).toBe('root@server:/work#');
     expect(getComputedStyle(prompt.querySelector('.motto-command-prompt-context')!).textOverflow).toBe('ellipsis');
-    expect(prompt.lastElementChild?.textContent).toBe('#');
-    expect(getComputedStyle(prompt.lastElementChild!).flexShrink).toBe('0');
+    const symbol = prompt.querySelector('.motto-command-prompt-symbol')!;
+    expect(symbol.textContent).toBe('#');
+    expect(getComputedStyle(symbol).flexShrink).toBe('0');
     const output = (native: typeof first) => native.section.querySelector<HTMLElement>('.motto-command-output');
     const toggle = (native: typeof first) => native.section.querySelector<HTMLButtonElement>('.motto-output-toggle')!.click();
     toggle(first);
@@ -1435,6 +1436,54 @@ describe('reading mode headers', () => {
     prompt().click();
     expect(wrapped()).toEqual([false, false]);
     expect(shell.code.textContent).toBe(`${commands}\n`);
+  });
+
+  it('reclaims prompt space in Reading view only for wrapped rows with visible inline context', async () => {
+    const style = document.createElement('style');
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    document.head.append(style);
+    try {
+      const command = 'ls ./weekly-archive --sort=size';
+      for (const [options, wrappedLayout] of [
+        ['prompt-display:inline user:dev', 'flow-root'],
+        ['prompt-display:inline', 'grid'],
+        ['user:dev', 'grid'],
+      ]) {
+        const { renderer, context } = fixture(`\`\`\`sh cmd ${options}\n${command}\n\`\`\``);
+        const shell = block(command, 'sh');
+        await renderer.process(shell.section, context);
+        const row = shell.section.querySelector('.motto-command-row')!;
+        const prompt = row.querySelector<HTMLButtonElement>('.motto-command-prompt')!;
+        const layout = () => getComputedStyle(row).display;
+        expect(layout()).toBe('grid');
+        prompt.click();
+        expect(layout()).toBe(wrappedLayout);
+        expect(row.querySelector('code')?.textContent).toBe(command);
+        prompt.click();
+        expect(layout()).toBe('grid');
+      }
+    } finally {
+      style.remove();
+    }
+  });
+
+  it('toggles inline wrapping from both the prompt text and the symbol without toggling paired output', async () => {
+    const command = 'ls ./weekly-archive --sort=size';
+    const { renderer, context } = fixture(
+      `\`\`\`sh cmd prompt-display:inline user:dev\n${command}\n\`\`\`\n\`\`\`ansi expand\noutput\n\`\`\``,
+    );
+    const shell = block(command, 'sh');
+    const ansi = block('output', 'ansi');
+    await renderer.process(shell.section, context);
+    await renderer.process(ansi.section, context);
+    const row = shell.section.querySelector('.motto-command-row')!;
+    const wrapped = () => row.classList.contains('motto-command-wrap');
+    const output = row.querySelector('.motto-output-toggle')!;
+    row.querySelector<HTMLElement>('.motto-command-prompt-symbol')!.click();
+    expect(wrapped()).toBe(true);
+    row.querySelector<HTMLElement>('.motto-command-prompt-context')!.click();
+    expect(wrapped()).toBe(false);
+    expect(output.getAttribute('aria-expanded')).toBe('true');
   });
 
   it.each(['expand', 'unfold'])('pairs separately rendered output-first sections and honors ANSI %s', async (option) => {

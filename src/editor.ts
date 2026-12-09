@@ -903,6 +903,7 @@ function decorate(
         const withToggle = output !== undefined && lastCommand?.startLine === line && lastCommand.endLine < count;
         decorations.push(Decoration.line({ attributes: {
           class: `motto-command-line${wrap === undefined ? '' : wrap ? ' motto-command-wrap' : ' motto-command-nowrap'}` +
+            (prompt.inlineContext ? ' motto-command-inline-prompt' : '') +
             (menu && first?.startLine === line ? ' motto-command-menu-line' : '') +
             (withToggle && toggleWidthClasses ? ` ${toggleWidthClasses}` : ''),
           style: `${promptWidth}--motto-command-tools-width: ${withToggle ? outputToolsWidth : '36px'}`,

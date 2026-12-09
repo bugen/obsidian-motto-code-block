@@ -76,6 +76,7 @@ export class ReadingCommandView {
         const row = view.createDiv();
         row.className = 'motto-command-row';
         const text = command ? commandCopyText(block, command, prefixes) : toggleOutput ? '' : null;
+        let commandPre: HTMLPreElement | null = null;
         if (command || toggleOutput) {
           row.classList.toggle('motto-command-inline-prompt', Boolean(prompt.inlineContext));
           row.classList.toggle('motto-command-wrap', command !== undefined && wrappedCommands.has(command.from));
@@ -83,7 +84,7 @@ export class ReadingCommandView {
             if (row.classList.toggle('motto-command-wrap')) wrappedCommands.add(command.from);
             else wrappedCommands.delete(command.from);
           } : undefined));
-          const commandPre = row.createEl('pre');
+          commandPre = row.createEl('pre');
           if (command && code) {
             const commandCode = commandPre.createEl('code');
             commandCode.className = code.className;
@@ -105,7 +106,7 @@ export class ReadingCommandView {
         }
         const tools = commandTools(document, text, this.outputState?.open === true, this.styles,
           toggleOutput, this.tapMyHippo, this.partialOutput);
-        row.append(tools);
+        row.insertBefore(tools, prompt.inlineContext ? commandPre : null);
         if (first) sessionMenu?.attach(view, tools);
       };
       for (const [index, command] of commands.entries()) {

@@ -17,13 +17,13 @@ afterEach(() => {
 });
 
 describe('header display', () => {
-  it('requests a quick themed tooltip directly above the prompt symbol without a duplicate browser tooltip', () => {
+  it('requests a quick themed tooltip over the whole inline prompt without replacing the button label', () => {
     const setTooltip = vi.spyOn(obsidian, 'setTooltip');
     const context = 'user@host:~/work';
     const button = commandPrompt(document, { symbol: '$', inlineContext: context, tooltip: `${context}$` }, vi.fn());
-    const symbol = button.querySelector('.motto-command-prompt-symbol');
-    expect(symbol?.textContent).toBe('$');
-    expect(setTooltip).toHaveBeenCalledExactlyOnceWith(symbol, `${context}$`, expect.objectContaining({
+    const content = button.querySelector('.motto-command-prompt-content');
+    expect(content?.textContent).toBe(`${context}$`);
+    expect(setTooltip).toHaveBeenCalledExactlyOnceWith(content, `${context}$`, expect.objectContaining({
       placement: 'top', delay: expect.any(Number), classes: ['motto-prompt-tooltip'],
     }));
     expect(Number(setTooltip.mock.calls[0]?.[2]?.delay)).toBeLessThanOrEqual(150);
@@ -346,6 +346,32 @@ describe('header display', () => {
       line.remove();
       stylesheet.remove();
       document.body.className = previousClass;
+    }
+  });
+
+  it('keeps Command Block prompts flush while ordinary buttons retain tablet padding', () => {
+    const stylesheet = document.createElement('style');
+    stylesheet.textContent = `${readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8')}
+      .is-tablet button:not(.clickable-icon) { padding: 4px 20px; }`;
+    const tablet = document.createElement('div');
+    tablet.className = 'is-mobile is-tablet';
+    const row = tablet.createDiv();
+    row.className = 'motto-command-row';
+    const marker = tablet.createSpan();
+    marker.className = 'motto-command-marker';
+    const symbol = commandPrompt(document, { symbol: '$', inlineContext: '', tooltip: '' }, vi.fn());
+    const inline = commandPrompt(document, { symbol: '$', inlineContext: 'dev@host:~/work', tooltip: '' }, vi.fn());
+    row.append(symbol);
+    marker.append(inline);
+    const ordinary = tablet.createEl('button');
+    document.head.append(stylesheet);
+    document.body.append(tablet);
+    try {
+      expect([symbol, inline, ordinary].map((button) => getComputedStyle(button).padding))
+        .toEqual(['0px', '0px', '4px 20px']);
+    } finally {
+      tablet.remove();
+      stylesheet.remove();
     }
   });
 

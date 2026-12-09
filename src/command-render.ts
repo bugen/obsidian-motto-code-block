@@ -32,8 +32,11 @@ export function commandPrompt(
 ): HTMLElement {
   const prompt = createEl(document, toggleWrap ? 'button' : 'span');
   prompt.className = 'motto-command-prompt';
+  let content = prompt;
   if (inlineContext) {
-    const context = prompt.createSpan();
+    content = prompt.createSpan();
+    content.className = 'motto-command-prompt-content';
+    const context = content.createSpan();
     context.className = 'motto-command-prompt-context';
     if (inlineParts) {
       for (const { field, text } of inlineParts) {
@@ -45,11 +48,13 @@ export function commandPrompt(
       }
     } else context.textContent = inlineContext;
   }
-  const marker = prompt.createSpan();
+  const marker = content.createSpan();
   marker.className = 'motto-command-prompt-symbol';
   marker.textContent = symbol;
   if (tooltip) {
-    setTooltip(marker, tooltip, { placement: 'top', delay: 100, classes: ['motto-prompt-tooltip'], gap: 8 });
+    setTooltip(inlineContext ? content : marker, tooltip, {
+      placement: 'top', delay: 100, classes: ['motto-prompt-tooltip'], gap: 8,
+    });
     prompt.setAttribute('aria-description', tooltip);
   }
   if (toggleWrap) {

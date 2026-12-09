@@ -626,6 +626,16 @@ button.motto-command-prompt {
   user-select: none;
 }
 
+.is-tablet :is(.motto-command-row, .motto-command-marker) > button.motto-command-prompt {
+  padding: 0;
+}
+
+.motto-command-prompt-content {
+  display: flex;
+  flex: auto;
+  min-inline-size: 0;
+}
+
 .motto-command-prompt-context {
   min-inline-size: 0;
   overflow: hidden;
@@ -635,8 +645,8 @@ button.motto-command-prompt {
 
 .motto-command-prompt-symbol { flex-shrink: 0; }
 
-body:not(.theme-dark) .motto-color-inline-prompts-light .motto-command-prompt > .motto-command-prompt-context,
-body.theme-dark .motto-color-inline-prompts-dark .motto-command-prompt > .motto-command-prompt-context {
+body:not(.theme-dark) .motto-color-inline-prompts-light .motto-command-prompt-context,
+body.theme-dark .motto-color-inline-prompts-dark .motto-command-prompt-context {
   color: var(--text-accent, var(--text-normal));
 }
 
@@ -723,6 +733,43 @@ button.motto-command-prompt:focus-visible {
 .motto-command-row > .motto-command-tools {
   grid-column: -2;
   justify-self: end;
+}
+
+.motto-command-row > .motto-command-tools + pre { grid-area: 1 / 2; }
+
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap {
+  display: flow-root;
+}
+
+/* Keep controls above the theme's positioned pre without moving the side menu's anchor. */
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-prompt,
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-tools > .motto-command-button {
+  z-index: 1;
+}
+
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-prompt {
+  position: relative;
+  float: inline-start;
+  max-inline-size: 40%;
+  margin-inline-end: 12px;
+}
+
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-tools {
+  float: inline-end;
+  block-size: 1lh;
+  padding-inline-start: 12px;
+}
+
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-tools > .motto-command-button:not(.motto-session-menu) {
+  max-block-size: 100%;
+}
+
+.markdown-rendered .motto-command-row.motto-command-inline-prompt.motto-command-wrap > pre {
+  overflow: visible;
+}
+
+.motto-command-row.motto-command-inline-prompt.motto-command-wrap > pre > code {
+  display: inline;
 }
 
 body:not(.theme-dark) .motto-output-wide-light,
@@ -1408,7 +1455,13 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   padding-inline-end: 8px;
 }
 
-.motto-mobile-commands .cm-line.motto-command-wrap:has(> .motto-command-marker)::before {
+.markdown-source-view.mod-cm6 .cm-content > div.cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap) {
+  display: flow-root;
+  padding-inline: var(--size-4-4, 16px) 8px;
+}
+
+:is(.motto-mobile-commands .cm-line.motto-command-wrap,
+    .cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap)):has(> .motto-command-marker)::before {
   content: "";
   float: inline-end;
   block-size: 1lh;
@@ -1446,6 +1499,19 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   width: var(--motto-command-prompt-size, 16px);
   letter-spacing: inherit;
 }
+
+.cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap) > .motto-command-marker {
+  float: inline-start;
+  inline-size: var(--motto-command-prompt-size);
+  block-size: 1lh;
+  margin-inline-end: 12px;
+}
+
+.cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap) > .motto-command-marker > .motto-command-prompt {
+  position: static;
+  inline-size: 100%;
+}
+
 .motto-command-prompt-ruler {
   position: absolute;
   inset: 0 auto auto 0;
@@ -1464,12 +1530,14 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   z-index: 2;
 }
 
-.motto-mobile-commands .motto-command-marker > .motto-command-tools {
+:is(.motto-mobile-commands,
+    .cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap)) .motto-command-marker > .motto-command-tools {
   inset-block-start: 0;
   block-size: 1lh;
 }
 
-.motto-mobile-commands .motto-command-marker > .motto-command-tools > button.motto-command-button:not(.motto-session-menu) {
+:is(.motto-mobile-commands,
+    .cm-line.motto-command-inline-prompt:is(.cm-lineWrapping > :not(.motto-command-nowrap), .motto-command-wrap)) .motto-command-marker > .motto-command-tools > button.motto-command-button:not(.motto-session-menu) {
   block-size: 100%;
   padding-block: 0;
 }

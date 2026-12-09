@@ -676,7 +676,7 @@ describe('live preview headers', () => {
     const mode = view.state.doc.toString().indexOf('hide');
     view.dispatch({ changes: { from: mode, to: mode + 'hide'.length, insert: 'inline' } });
     expect(prompt().querySelector('.motto-command-prompt-context')?.textContent).toBe('C:/a/very/long/elsewhere');
-    expect(prompt().lastElementChild?.textContent).toBe('>');
+    expect(prompt().querySelector('.motto-command-prompt-content')?.getAttribute('aria-label')).toBe('C:/a/very/long/elsewhere>');
     expect(promptWidth()).toMatch(/^var\(--motto-inline-prompt-width-\d+\)$/);
     const ruler = view.contentDOM.querySelector<HTMLElement>('[data-motto-prompt-width]')!;
     expect(ruler.dataset.context).toBe('C:/a/very/long/elsewhere');
@@ -1059,6 +1059,31 @@ describe('live preview headers', () => {
     expect(words()).toEqual(['ls', './weekly-archive', '\\', '--sort=size']);
     expect(view.contentDOM.querySelector('.motto-output-toggle')?.getAttribute('aria-expanded')).toBe('true');
     expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('reclaims prompt space for wrapped mobile commands only when inline context is visible', () => {
+    Platform.isMobile = true;
+    const style = document.createElement('style');
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    document.head.append(style);
+    try {
+      const doc = ['prompt-display:inline user:dev', 'prompt-display:inline', 'user:dev']
+        .map((options) => `\`\`\`sh cmd ${options}\nls ./weekly-archive --sort=size\n\`\`\``).join('\n\n');
+      const { view } = fixture(true, doc);
+      const sourceView = document.createElement('div');
+      sourceView.className = 'markdown-source-view mod-cm6';
+      view.dom.before(sourceView);
+      sourceView.append(view.dom);
+      const layouts = () => [...view.contentDOM.querySelectorAll('.motto-command-line')].map((row) => getComputedStyle(row).display);
+      const toggle = () => view.contentDOM.querySelector<HTMLButtonElement>('.motto-command-prompt')!.click();
+      expect(layouts()).toEqual(['flow-root', 'block', 'block']);
+      toggle();
+      expect(layouts()).toEqual(['block', 'block', 'block']);
+      toggle();
+      expect(layouts()).toEqual(['flow-root', 'block', 'block']);
+    } finally {
+      style.remove();
+    }
   });
 
   it('moves the mobile delete button with the caret, not with a text selection or paired output', () => {
