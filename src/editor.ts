@@ -13,7 +13,7 @@ import { destroyHippoSpeech } from './hippo-speech';
 import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
 import { createEl } from './dom';
-import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionMenuActions, type SessionOutputAction, type SessionPromptMode } from './session-menu';
+import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionMenuActions, type SessionMenuPresentation, type SessionOutputAction, type SessionPromptMode } from './session-menu';
 import { noteSessionReplacement, sessionForNote, type EditTerminalSession } from './terminal-session';
 import { terminalContinuationMatcher } from './terminal-continuation';
 
@@ -47,7 +47,7 @@ const commandWord = Decoration.mark({ class: 'motto-command-word' });
 const commandScroll = Decoration.mark({ class: 'motto-command-scroll' });
 const applyPromptEvent = 'motto.apply-session-prompt';
 const insertCommandBodyEvent = 'input.motto.insert-command-body';
-const editorSessionMenus = new WeakMap<HTMLElement, { menu: SessionMenu; controls: HTMLElement }>();
+const editorSessionMenus = new WeakMap<HTMLElement, SessionMenu>();
 const terminalDeleteControl = 'button.motto-command-delete, .motto-command-output > .motto-output-tools > button.motto-terminal-delete';
 const previewTerminalDeletion = StateEffect.define<{ from: number; to: number } | null>();
 const deletePreviewLine = Decoration.line({ class: 'motto-delete-preview' });
@@ -91,18 +91,6 @@ function toggleCommandWrap(view: EditorView, marker: HTMLElement): void {
   view.dispatch({ effects: changeCommandWrap.of({ from, wrap: !wrapped }) });
 }
 
-function mountSessionMenu(
-  host: HTMLElement, controls: HTMLElement, view: EditorView, from: number, getActions: GetSessionActions,
-): void {
-  const menu = new SessionMenu(host.ownerDocument, () => getActions(view, from), () => {
-    view.contentDOM.querySelector<HTMLButtonElement>(`[data-motto-session-from="${from}"] .motto-session-menu`)
-      ?.focus({ preventScroll: true });
-  });
-  host.dataset.mottoSessionFrom = String(from);
-  menu.mount(controls);
-  editorSessionMenus.set(host, { menu, controls });
-}
-
 function measureTerminalControls(view: EditorView): void {
   view.requestMeasure({
     key: measureTerminalControls,
@@ -126,18 +114,10 @@ function measureTerminalControls(view: EditorView): void {
         button.classList.toggle('motto-delete-compact', Platform.isMobile && space >= 20 && space < 30);
       }
       for (const host of hosts) {
-        const mounted = editorSessionMenus.get(host);
-        if (mounted && host.isConnected) {
-          mounted.menu.attach(host.closest<HTMLElement>('.motto-command-menu-line') ?? host, mounted.controls, host);
-        }
+        if (host.isConnected) editorSessionMenus.get(host)?.attach();
       }
     },
   });
-}
-
-function destroySessionMenu(host: HTMLElement): void {
-  editorSessionMenus.get(host)?.menu.destroy();
-  editorSessionMenus.delete(host);
 }
 
 function preserveScroll(view: EditorView, effect: StateEffect<unknown>): StateEffect<unknown>[] {
@@ -153,19 +133,17 @@ class HeaderWidget extends WidgetType {
   readonly block: CodeBlock;
   readonly settings: MottoSettings;
   readonly foldState: FoldState;
-  private readonly menu: GetSessionActions | undefined;
   private readonly forceHeader: boolean;
   private readonly remove: DeleteTerminalBlock | undefined;
 
   constructor(
     block: CodeBlock, settings: MottoSettings, foldState: FoldState,
-    menu?: GetSessionActions, forceHeader = false, remove?: DeleteTerminalBlock,
+    forceHeader = false, remove?: DeleteTerminalBlock,
   ) {
     super();
     this.block = block;
     this.settings = settings;
     this.foldState = foldState;
-    this.menu = menu;
     this.forceHeader = forceHeader;
     this.remove = remove;
   }
@@ -184,7 +162,7 @@ class HeaderWidget extends WidgetType {
       (!this.block.terminal || this.block.terminal.multi || this.block.lineCount <= 1 ||
         this.settings.terminalContinuationPatterns === other.settings.terminalContinuationPatterns) &&
       Boolean(this.block.terminal) === Boolean(other.block.terminal) && this.remove === other.remove &&
-      this.menu === other.menu && (!this.menu || this.block.from === other.block.from) && this.forceHeader === other.forceHeader &&
+      this.forceHeader === other.forceHeader &&
       hasFoldableHeader(this.block, this.settings) === hasFoldableHeader(other.block, other.settings) &&
       this.settings.commandBlocks === other.settings.commandBlocks &&
       this.settings.showIcon === other.settings.showIcon && this.settings.showLanguage === other.settings.showLanguage &&
@@ -219,12 +197,44 @@ class HeaderWidget extends WidgetType {
       header.classList.add('motto-command-delete-anchor');
       header.prepend(commandDeleteButton(view, () => { remove(view, view.posAtDOM(header), 'block'); }));
     }
-    if (this.menu) mountSessionMenu(header, header.querySelector<HTMLElement>('.motto-header-controls')!, view,
-      this.block.from, this.menu);
     return header;
   }
+}
 
-  override destroy(header: HTMLElement): void { destroySessionMenu(header); }
+class SessionMenuWidget extends WidgetType {
+  private readonly from: number;
+  private readonly presentation: SessionMenuPresentation;
+  private readonly getActions: GetSessionActions;
+
+  constructor(from: number, presentation: SessionMenuPresentation, getActions: GetSessionActions) {
+    super();
+    this.from = from;
+    this.presentation = presentation;
+    this.getActions = getActions;
+  }
+
+  override eq(other: SessionMenuWidget): boolean {
+    return this.from === other.from && this.presentation.display === other.presentation.display &&
+      this.presentation.commandCount === other.presentation.commandCount &&
+      this.presentation.hasOutputs === other.presentation.hasOutputs && this.getActions === other.getActions;
+  }
+
+  override toDOM(view: EditorView): HTMLElement {
+    const { from } = this;
+    const menu = new SessionMenu(view.dom.ownerDocument, this.presentation, () => this.getActions(view, from), () => {
+      const host = view.contentDOM.querySelector<HTMLElement>(`[data-motto-session-from="${from}"]`);
+      if (host) editorSessionMenus.get(host)?.focus();
+    }, view);
+    const { element } = menu;
+    element.dataset.mottoSessionFrom = String(from);
+    editorSessionMenus.set(element, menu);
+    return element;
+  }
+
+  override destroy(element: HTMLElement): void {
+    editorSessionMenus.get(element)?.destroy();
+    editorSessionMenus.delete(element);
+  }
 }
 
 class LineNumberWidget extends WidgetType {
@@ -362,7 +372,7 @@ function observePromptWidths(view: EditorView): { measure(): void; destroy(): vo
 
 class CommandWidget extends WidgetType {
   readonly from: number;
-  readonly text: string | null;
+  readonly text: string;
   readonly prompt: CommandPrompt;
   readonly output: boolean;
   readonly open: boolean;
@@ -370,12 +380,10 @@ class CommandWidget extends WidgetType {
   readonly styles: MottoSettings['outputToggleStyles'];
   readonly tapMyHippo: boolean;
   private readonly emptyControls: EmptyCommandControls | undefined;
-  private readonly menu: GetSessionActions | undefined;
 
   constructor(
-    from: number, text: string | null, prompt: CommandPrompt, output: boolean, open: boolean, partial: boolean,
+    from: number, text: string, prompt: CommandPrompt, output: boolean, open: boolean, partial: boolean,
     styles: MottoSettings['outputToggleStyles'], tapMyHippo: boolean, emptyControls?: EmptyCommandControls,
-    menu?: GetSessionActions,
   ) {
     super();
     this.from = from;
@@ -387,7 +395,6 @@ class CommandWidget extends WidgetType {
     this.styles = styles;
     this.tapMyHippo = tapMyHippo;
     this.emptyControls = emptyControls;
-    this.menu = menu;
   }
 
   private sameContent(other: CommandWidget): boolean {
@@ -400,8 +407,7 @@ class CommandWidget extends WidgetType {
       this.prompt.tooltip === other.prompt.tooltip &&
       this.output === other.output && this.emptyControls?.editAt === other.emptyControls?.editAt &&
       this.emptyControls?.fallback?.prefix === other.emptyControls?.fallback?.prefix &&
-      this.emptyControls?.fallback?.remove === other.emptyControls?.fallback?.remove &&
-      this.menu === other.menu;
+      this.emptyControls?.fallback?.remove === other.emptyControls?.fallback?.remove;
   }
 
   override eq(other: CommandWidget): boolean {
@@ -423,7 +429,7 @@ class CommandWidget extends WidgetType {
     marker.contentEditable = 'false';
     if (this.text) {
       marker.append(commandPrompt(document, this.prompt, () => toggleCommandWrap(view, marker)));
-    } else if (this.text === '') {
+    } else {
       marker.append(commandPrompt(document, this.prompt));
     }
     const tools = commandTools(document, this.text, this.open, this.styles, this.output ? () => {
@@ -445,10 +451,7 @@ class CommandWidget extends WidgetType {
       }
       view.focus();
     }));
-    if (!fallback) {
-      if (this.menu) mountSessionMenu(marker, tools, view, this.from, this.menu);
-      return marker;
-    }
+    if (!fallback) return marker;
 
     const row = createEl(document, 'div');
     row.className = 'motto-command-line motto-command-empty-line';
@@ -461,12 +464,10 @@ class CommandWidget extends WidgetType {
       row.classList.add('motto-command-delete-anchor');
       row.append(commandDeleteButton(view, () => { remove(view, this.from, 'block'); }));
     }
-    if (this.menu) mountSessionMenu(row, tools, view, this.from, this.menu);
     return row;
   }
 
   override destroy(marker: HTMLElement): void {
-    destroySessionMenu(marker);
     destroyHippoSpeech(marker);
   }
 }
@@ -766,6 +767,7 @@ function decorate(
   const decorations: Range<Decoration>[] = [];
   const commandText: Range<Decoration>[] = [];
   const mobile = Platform.isMobile;
+  const continuation = terminalContinuationMatcher(settings.terminalContinuationPatterns);
   const toggleWidthClasses = outputToggleClasses(settings.outputToggleStyles);
   let hasCommandWrapOverrides = false;
   for (const block of blocks) {
@@ -780,7 +782,17 @@ function decorate(
     if (settings.commandBlocks && block.commandFrom !== undefined) continue;
     const foldState = folds.get(block.from) ?? 'expanded';
     const terminal = settings.commandBlocks ? block.terminal : undefined;
-    const menu = terminal?.session === 'first' ? getSessionActions : undefined;
+    if (terminal?.session === 'first') {
+      const members = sessionMembers(blocks, block.from);
+      decorations.push(Decoration.widget({
+        block: true, side: -2,
+        widget: new SessionMenuWidget(block.from, {
+          display: settings.sessionMenuDisplay,
+          commandCount: sessionCommandCopies(members, continuation).length,
+          hasOutputs: members.some((member) => member.terminal?.output),
+        }, getSessionActions),
+      }).range(block.from));
+    }
     const promptMode = terminal ? sessionPrompts.get(block.from) : undefined;
     const display = withSessionPrompt(block, promptMode);
     const forceHeader = forcesPromptHeader(block, promptMode);
@@ -789,7 +801,7 @@ function decorate(
     const canRemoveBlock = terminal && !state.readOnly && !block.unclosed && !terminal.output?.unclosed;
     if (hasHeader) {
       decorations.push(Decoration.widget({
-        widget: new HeaderWidget(display, settings, foldState, foldState === 'folded' ? menu : undefined, forceHeader,
+        widget: new HeaderWidget(display, settings, foldState, forceHeader,
           !mobile && canRemoveBlock && foldState === 'folded' ? remove : undefined),
         block: true, side: -1,
       }).range(block.from));
@@ -849,7 +861,7 @@ function decorate(
           .range(state.doc.line(block.endLine + 1).from));
       }
       const commands = splitCommands(block.text, block.language, terminal.multi);
-      const prefixes = commandContinuationPrefixes(block, terminalContinuationMatcher(settings.terminalContinuationPatterns));
+      const prefixes = commandContinuationPrefixes(block, continuation);
       const prefixesByLine = new Map(prefixes.map((prefix) => [prefix.line, prefix]));
       const bodyLines = prefixes.length ? block.text.split('\n') : [];
       const prompt = formatCommandPrompt(block.language, display.terminal);
@@ -873,20 +885,12 @@ function decorate(
                 prefix: /^[ \t>]*/u.exec(closing.text)![0],
                 ...(!mobile && canRemoveBlock ? { remove } : {}),
               },
-            }, menu),
+            }),
         }).range(block.from, block.to));
       } else {
         if (showDelete) {
           const anchor = firstVisible ? state.doc.line(bodyLine + first.startLine).from : block.from;
           decorateCommandDeletion(decorations, anchor, block.from, editing, remove);
-        }
-        if (menu && !firstVisible) {
-          decorations.push(Decoration.line({ class: 'motto-command-menu-line motto-command-menu-fence' }).range(block.from));
-          decorations.push(Decoration.widget({
-            widget: new CommandWidget(block.from, null, prompt, false, false, false,
-              settings.outputToggleStyles, settings.tapMyHippo, undefined, menu),
-            side: -1,
-          }).range(block.from));
         }
       }
       const promptWidth = commandPromptStyle(prompt, block.from);
@@ -909,7 +913,6 @@ function decorate(
         decorations.push(Decoration.line({ attributes: {
           class: `motto-command-line HyperMD-codeblock-bg${wrap === undefined ? '' : wrap ? ' motto-command-wrap' : ' motto-command-nowrap'}` +
             (prompt.inlineContext ? ' motto-command-inline-prompt' : '') +
-            (menu && first?.startLine === line ? ' motto-command-menu-line' : '') +
             (withToggle && toggleWidthClasses ? ` ${toggleWidthClasses}` : ''),
           style: `${promptWidth}--motto-command-tools-width: ${withToggle ? outputToolsWidth : '36px'}`,
         } }).range(from));
@@ -955,7 +958,7 @@ function decorate(
           widget: new CommandWidget(block.from, commandCopyText(block, command, prefixes), prompt,
             output !== undefined && index === commands.length - 1 && command.endLine < count, open, partialOutput,
             settings.outputToggleStyles, settings.tapMyHippo,
-            emptyBodyLine && !state.readOnly ? { editAt: line.to } : undefined, index === 0 ? menu : undefined),
+            emptyBodyLine && !state.readOnly ? { editAt: line.to } : undefined),
           side: -1,
         }).range(line.from));
       }

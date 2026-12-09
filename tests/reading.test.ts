@@ -395,8 +395,8 @@ describe('reading mode headers', () => {
     expect(last.section.querySelector('.motto-command-context')).toBeNull();
   });
 
-  it('anchors one session button to the first block and moves it beside the copy control when the pane is narrow', async () => {
-    const { renderer, context } = fixture('```bash cmd\npwd\n```\n```bash cmd\nls\n```');
+  it('switches the first session block between the gutter, compact heading, and full header', async () => {
+    const { renderer, context, updateSettings } = fixture('```bash cmd user:demo\npwd\n```\n```bash cmd\nls\n```');
     const pane = document.body.createDiv();
     pane.className = 'markdown-preview-view';
     const first = block('pwd', 'bash');
@@ -406,17 +406,18 @@ describe('reading mode headers', () => {
     const width = vi.spyOn(pane, 'clientWidth', 'get').mockReturnValue(1000);
     const getRect = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.matches('.motto-command-view')) return new DOMRect(100, 50, 500, 40);
+      if (this.matches('.motto-session-bar')) return new DOMRect(100, 50, 500, 42);
       if (this.matches('.motto-session-menu')) {
-        return this.closest('.motto-session-menu-side') ? new DOMRect(606, 51, 38, 38) : new DOMRect(561, 62, 24, 24);
+        return this.closest('.motto-session-menu-side') ? new DOMRect(606, 51, 38, 38) : new DOMRect(562, 52, 38, 38);
       }
       return getRect.call(this);
     });
     await renderer.process(last.section, context);
     await renderer.process(first.section, context);
     const button = first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!;
+    const bar = first.section.querySelector<HTMLElement>('.motto-session-bar')!;
     expect(pane.querySelectorAll('.motto-session-menu')).toHaveLength(1);
-    expect(pane.querySelector('.motto-header')).toBeNull();
+    expect(bar.nextElementSibling?.classList.contains('motto-command-header')).toBe(true);
     expect(button.closest('.motto-session-menu-side')).not.toBeNull();
     button.click();
     expect(Menu.active?.position).toMatchObject({ x: 606, y: 51, width: 38 });
@@ -430,10 +431,24 @@ describe('reading mode headers', () => {
     width.mockReturnValue(647);
     await renderer.process(first.section, context);
     expect(button.closest('.motto-session-menu-side')).toBeNull();
-    expect(button.previousElementSibling?.getAttribute('aria-label')).toBe('Copy command');
+    expect(bar.querySelector('.motto-session-count')?.textContent).toBe('2 commands');
+    expect(bar.querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(true);
     button.click();
-    expect(Menu.active?.position).toMatchObject({ x: 561, y: 86, width: 24, overlap: true });
+    expect(Menu.active?.position).toMatchObject({ x: 562, y: 90, width: 38, overlap: true });
     expect(button.getAttribute('aria-expanded')).toBe('true');
+    Menu.active?.hide();
+
+    width.mockReturnValue(1000);
+    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
+    expect(bar.querySelector('.motto-session-menu')).toBe(button);
+    expect(button.closest('.motto-session-menu-side')).toBeNull();
+    const sessionIcon = bar.querySelector<HTMLElement>('.motto-terminal-icon')!;
+    const blockIcon = first.section.querySelector<HTMLElement>('.motto-command-header .motto-terminal-icon')!;
+    expect(sessionIcon.style.maskImage).toBe(blockIcon.style.maskImage);
+    expect(sessionIcon.hidden).toBe(false);
+    const shortcuts = bar.querySelector<HTMLElement>('.motto-session-shortcuts')!;
+    expect(shortcuts.hidden).toBe(false);
+    expect(shortcuts.querySelectorAll('button:disabled')).toHaveLength(2);
   });
 
   it('opens, closes and resets only the chosen session, including outputs mounted later', async () => {
@@ -472,7 +487,7 @@ describe('reading mode headers', () => {
       Menu.active!.choose(title);
     };
     const output = ({ section }: typeof first) => section.querySelector<HTMLElement>('.motto-command-output:not([hidden])');
-    expect(first.section.querySelector('.motto-header .motto-session-menu')).not.toBeNull();
+    expect(first.section.querySelector('.motto-session-bar + .motto-header')).not.toBeNull();
     action('Open all outputs');
     expect(output(firstOutput)?.textContent).toContain('/home/demo');
     expect(output(splitOutput)).toBeNull();

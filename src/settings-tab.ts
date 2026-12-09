@@ -8,11 +8,11 @@ import { compilePromptPatterns, type TerminalPromptPattern } from './terminal-pr
 import {
   COLOR_MODES, COMMAND_SPACING_MODES, DEFAULT_SETTINGS, FOLD_STATES, HEADER_BACKGROUNDS, HEADER_DISPLAY_MODES,
   ICON_SIZES, LANGUAGE_LABEL_STYLES, LINE_NUMBER_MODES, MAX_OUTPUT_BACKGROUND_AMOUNT, MAX_OUTPUT_BACKGROUND_LIGHTNESS,
-  OUTPUT_BACKGROUNDS, OUTPUT_TOGGLE_ICONS, isChoice, isPositiveInteger, isTintedOutputBackground, normalizeLanguageList,
+  OUTPUT_BACKGROUNDS, OUTPUT_TOGGLE_ICONS, SESSION_MENU_DISPLAYS, isChoice, isPositiveInteger, isTintedOutputBackground, normalizeLanguageList,
   type ColorMode, type HeaderStyleSettings, type MottoSettings, type OutputBackgroundSettings, type OutputToggleStyleSettings,
 } from './settings';
 
-type ChoiceKey = 'headerDisplay' | 'lineNumbers' | 'defaultFoldState' | 'commandSpacing';
+type ChoiceKey = 'headerDisplay' | 'lineNumbers' | 'defaultFoldState' | 'commandSpacing' | 'sessionMenuDisplay';
 type ThemeRenderer = (parent: HTMLElement, mode: ColorMode, refresh: () => void) => void;
 
 export class MottoSettingsTab extends PluginSettingTab {
@@ -63,7 +63,7 @@ export class MottoSettingsTab extends PluginSettingTab {
         type: 'group', heading: 'Command blocks', cls: 'motto-settings-section motto-settings-level-2',
         items: [
           this.customSettings('Command blocks', [
-            'Command languages', 'Color inline prompts', 'Command spacing',
+            'Command languages', 'Color inline prompts', 'Command spacing', 'Session menu display',
             'Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes',
           ], (parent) => this.addCommands(parent)),
           this.customSettings('Output', [
@@ -193,6 +193,9 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addChoice(commands, 'commandSpacing', 'Command spacing',
       'Vertical spacing between commands in the same block. Small keeps the original spacing; Middle is the default. Continued lines are unchanged.',
       COMMAND_SPACING_MODES, { small: 'Small', middle: 'Middle', large: 'Large' }, noCommands);
+    this.addChoice(commands, 'sessionMenuDisplay', 'Session menu display',
+      'Compact: place the menu beside the first block when there is room, or above it otherwise. Header: always show a session header with quick actions.',
+      SESSION_MENU_DISPLAYS, { compact: 'Compact', header: 'Header' }, noCommands);
     this.addTerminalPatterns(commands, 'terminalPromptPatterns', 'prompt',
       'Used to detect pasted prompts and extract fields from saved prompts. Enter a JavaScript regular expression without / delimiters. Match through the final $, #, % or >, excluding following whitespace. Use named groups user, host, and cwd to extract fields. Custom patterns are tried before presets.');
     this.addTerminalPatterns(commands, 'terminalContinuationPatterns', 'continuation',

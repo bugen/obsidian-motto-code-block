@@ -338,12 +338,13 @@ describe('live preview headers', () => {
     const split = mount().view;
     const outputs = (editor = view) => [...editor.dom.querySelectorAll('.motto-command-output code')].map((node) => node.textContent);
     expect(view.dom.querySelectorAll('.motto-session-menu')).toHaveLength(2);
-    expect(view.dom.querySelector('.motto-command-header .motto-session-menu')).not.toBeNull();
+    const bar = view.dom.querySelector('.motto-session-bar');
+    expect(bar?.nextElementSibling?.classList.contains('motto-command-header')).toBe(true);
     chooseSession(view, 'Open all outputs');
     expect(outputs()).toEqual(['first\nsecond', 'third\nmore', 'fourth']);
     expect(view.dom.querySelector('.motto-command-output-partial')).toBeNull();
     expect(outputs(split)).toEqual(['third\nmore', 'fourth']);
-    expect(view.dom.querySelector('.motto-command-line .motto-session-menu')).not.toBeNull();
+    expect(view.dom.querySelector('.motto-session-bar')).toBe(bar);
     chooseSession(view, 'Reset output states');
     expect(view.dom.querySelector('.motto-command-output-partial')).not.toBeNull();
     chooseSession(view, 'Close all outputs');
@@ -605,12 +606,19 @@ describe('live preview headers', () => {
     expect(active()).toEqual([]);
   });
 
-  it('keeps session menu placement through active-line changes and small fluctuations in gutter width', async () => {
+  it('keeps the session menu outside clipped editor content until the gutter is too narrow', async () => {
     const style = document.createElement('style');
-    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+    style.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8') + `
+      .markdown-source-view.mod-cm6 .cm-content > [contenteditable="false"] {
+        display: block;
+        overflow: hidden;
+        contain: paint;
+      }
+      .markdown-source-view.mod-cm6 .cm-content { overflow-x: clip; }
+    `;
     document.head.append(style);
     try {
-      const { view } = fixture(true, '```bash cmd\npwd\n```\n```bash cmd\nls\n```\n```ansi expand\noutput\n```\n```bash cmd fold\nid\n```');
+      const { view, updateSettings } = fixture(true, '```bash cmd\npwd\n```\n```bash cmd\nls\n```\n```ansi expand\noutput\n```\n```bash cmd fold\nid\n```');
       const sourceView = document.createElement('div');
       sourceView.className = 'markdown-source-view mod-cm6';
       view.dom.before(sourceView);
@@ -621,42 +629,93 @@ describe('live preview headers', () => {
         Object.defineProperty(element, 'clientWidth', { configurable: true, get: width });
       };
       clientWidth(view.scrollDOM, () => paneWidth);
+      clientWidth(view.contentDOM, () => 460);
       clientWidth(document.documentElement, () => 1000);
       vi.spyOn(view.scrollDOM, 'getBoundingClientRect').mockImplementation(() => new DOMRect(100, 50, paneWidth, 300));
-      vi.spyOn(first!, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 80, 460, 28));
-      vi.spyOn(second!, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 140, 460, 28));
+      vi.spyOn(view.contentDOM, 'getBoundingClientRect').mockReturnValue(new DOMRect(140, 50, 460, 300));
+      const rect = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        return this.matches('.motto-session-bar') ? new DOMRect(140, 80 - view.scrollDOM.scrollTop, 460, 42) : rect.call(this);
+      });
       const measure = () => new Promise<void>((resolve) => {
         view.scrollDOM.dispatchEvent(new Event('scroll'));
         view.requestMeasure({ read: () => undefined, write: () => { resolve(); } });
       });
-      const menu = view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!;
-      const marker = menu.closest('.motto-command-marker');
-      const placement = () => menu.closest('.motto-session-menu-side');
+      const bar = () => view.dom.querySelector<HTMLElement>('.motto-session-bar')!;
+      const placement = () => bar().classList.contains('motto-session-menu-side');
       await measure();
-      expect(placement()).toBe(marker);
+      expect(placement()).toBe(true);
+      expect(getComputedStyle(bar()).blockSize).toBe('0');
+      const menu = view.scrollDOM.querySelector<HTMLButtonElement>(':scope > .motto-session-gutter .motto-session-menu')!;
+      expect(menu.parentElement!.style.left).toBe('506px');
+      expect(menu.parentElement!.style.top).toBe('31px');
+      expect(getComputedStyle(menu.previousElementSibling!).display).toBe('none');
+      view.scrollDOM.scrollTop = 20;
+      await measure();
+      expect(menu.parentElement!.style.top).toBe('31px');
       view.dispatch({
         effects: StateEffect.appendConfig.of(highlightActiveLine()),
         selection: { anchor: view.state.doc.line(2).from },
       });
       expect(first!.classList.contains('cm-activeLine')).toBe(true);
-      expect(placement()).toBe(marker);
+      expect(placement()).toBe(true);
       expect(getComputedStyle(first!).paddingInlineStart).toBe(getComputedStyle(second!).paddingInlineStart);
       paneWidth = 546;
       await measure();
-      expect(placement()).toBe(marker);
+      expect(placement()).toBe(true);
+      menu.focus();
       paneWidth = 543;
       await measure();
-      expect(placement()).toBeNull();
+      expect(placement()).toBe(false);
+      expect(bar().querySelector('.motto-session-menu')).toBe(menu);
+      expect(document.activeElement).toBe(menu);
+      expect(getComputedStyle(bar()).display).toBe('flex');
+      expect(getComputedStyle(bar()).justifyContent).toBe('flex-end');
       paneWidth = 546;
       await measure();
-      expect(placement()).toBeNull();
+      expect(placement()).toBe(false);
       paneWidth = 548;
       await measure();
-      expect(placement()).toBe(marker);
+      expect(placement()).toBe(true);
+      expect(menu.parentElement?.parentElement).toBe(view.scrollDOM);
+      updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
+      await measure();
+      expect(placement()).toBe(false);
+      expect(view.scrollDOM.querySelector('.motto-session-gutter')).toBeNull();
+      expect(getComputedStyle(bar()).display).toBe('flex');
+      expect(bar().querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(false);
     } finally {
       Reflect.deleteProperty(document.documentElement, 'clientWidth');
       style.remove();
     }
+  });
+
+  it('offers bulk output shortcuts in the session header and keeps prompt choices in its menu', () => {
+    const doc = [
+      '```sh cmd multi user:demo prompt-display:inline', 'ls', 'pwd', '```', '```ansi', 'one', '```',
+      '```sh cmd user:demo prompt-display:inline', 'id', '```', '```ansi', 'two', '```',
+    ].join('\n');
+    const { view } = fixture(true, doc, { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
+    view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
+    const bar = view.contentDOM.querySelector('.motto-session-bar')!;
+    expect(bar.querySelector('.motto-session-count')?.textContent).toBe('3 commands');
+    const shortcuts = bar.querySelector('.motto-session-shortcuts')!;
+    expect([...shortcuts.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')))
+      .toEqual(['Open all outputs', 'Close all outputs']);
+    const trigger = bar.querySelector<HTMLButtonElement>('.motto-session-menu')!;
+    expect(shortcuts.nextElementSibling).toBe(trigger);
+    expect(trigger.querySelector('svg path')?.getAttribute('d')).toBe('M4 8.5h16 M4 15.5h16');
+    const shortcut = (label: string) => bar.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    shortcut('Open all outputs').click();
+    expect([...view.contentDOM.querySelectorAll('.motto-command-output code')].map((el) => el.textContent)).toEqual(['one', 'two']);
+    shortcut('Close all outputs').click();
+    expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();
+    trigger.click();
+    expect(Menu.active!.items.map(({ title }) => title).filter((title) => title.startsWith('Prompt: ')))
+      .toEqual(['Prompt: Hide', 'Prompt: Inline', 'Prompt: Header']);
+    Menu.active!.choose('Prompt: Hide');
+    expect(view.contentDOM.querySelector('.motto-command-prompt')?.textContent).toBe('$');
+    expect(view.state.doc.toString()).toBe(doc);
   });
 
   it('reserves inline prompt space only in inline mode and updates the tooltip when metadata changes', async () => {

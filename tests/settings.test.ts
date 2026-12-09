@@ -5,6 +5,14 @@ import { terminalContinuationMatcher } from '../src/terminal-continuation';
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('saved settings', () => {
+  it('defaults the session menu to compact and validates the saved display', () => {
+    expect(parseSettings({}).sessionMenuDisplay).toBe('compact');
+    expect(parseSettings({ sessionMenuDisplay: 'header' }).sessionMenuDisplay).toBe('header');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ sessionMenuDisplay: 'inline' }).sessionMenuDisplay).toBe('compact');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuDisplay"'));
+  });
+
   it('migrates ordered prompt patterns and preserves each enabled state on reload', () => {
     const settings = parseSettings({ terminalPromptPatterns: '^first\\$\r\n\r\n^second\\$' });
     expect(settings.terminalPromptPatterns.slice(0, 2).map(({ source, enabled }) => [source, enabled])).toEqual([

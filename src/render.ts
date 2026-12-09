@@ -87,6 +87,15 @@ export async function copyCode(document: Document, text: string): Promise<void> 
   }
 }
 
+export function createTerminalIcon(document: Document): HTMLSpanElement {
+  const mark = createEl(document, 'span');
+  mark.className = 'motto-terminal-icon';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.style.maskImage = `url(${JSON.stringify(languages.shell.icon)})`;
+  mark.style.setProperty('-webkit-mask-image', mark.style.maskImage);
+  return mark;
+}
+
 export function createHeader(
   document: Document,
   block: Pick<CodeBlock, 'language' | 'title' | 'headerStyle' | 'text' | 'hasParameters' | 'exclude' | 'terminal'>,
@@ -108,10 +117,7 @@ export function createHeader(
     icon.className = 'motto-header-icon';
     icon.setAttribute('aria-hidden', 'true');
     if (terminal && !['powershell', 'ansi'].includes(block.language.toLowerCase())) {
-      const mark = icon.createSpan();
-      mark.className = 'motto-terminal-icon';
-      mark.style.maskImage = `url(${JSON.stringify(languages.shell.icon)})`;
-      mark.style.setProperty('-webkit-mask-image', mark.style.maskImage);
+      icon.append(createTerminalIcon(document));
     } else if (language.icon) {
       const image = icon.createEl('img');
       image.className = 'motto-language-icon';

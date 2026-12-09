@@ -6,7 +6,6 @@ import type { FoldState, MottoSettings } from './settings';
 import { destroyHippoSpeech } from './hippo-speech';
 import { createEl } from './dom';
 import { outputPreviewLineCount, type OutputState } from './folding';
-import type { SessionMenu } from './session-menu';
 import { terminalContinuationMatcher } from './terminal-continuation';
 
 export function matchesReadingCode(block: CodeBlock, renderedText?: string): boolean {
@@ -31,7 +30,6 @@ export class ReadingCommandView {
       'terminalContinuationPatterns'>,
     foldState: FoldState, preview: number | undefined,
     outputState: OutputState | undefined, toggle?: () => void,
-    sessionMenu?: SessionMenu,
   ) {
     this.pre = pre;
     this.styles = settings.outputToggleStyles;
@@ -74,7 +72,7 @@ export class ReadingCommandView {
       pre.classList.add('motto-command-native');
       destroyHippoSpeech(view);
       view.replaceChildren();
-      const renderRow = (command: CommandRange | undefined, first: boolean, toggleOutput?: () => void) => {
+      const renderRow = (command: CommandRange | undefined, toggleOutput?: () => void) => {
         const row = view.createDiv();
         row.className = 'motto-command-row';
         row.classList.toggle('motto-mobile-command-row', mobile);
@@ -109,13 +107,12 @@ export class ReadingCommandView {
         const tools = commandTools(document, text, this.outputState?.open === true, this.styles,
           toggleOutput, this.tapMyHippo, this.partialOutput);
         row.insertBefore(tools, mobile || prompt.inlineContext ? commandPre : null);
-        if (first) sessionMenu?.attach(view, tools);
       };
       for (const [index, command] of commands.entries()) {
         if (!code || command.from >= cutoff) continue;
-        renderRow(command, index === 0, index === commands.length - 1 && command.to <= cutoff ? toggle : undefined);
+        renderRow(command, index === commands.length - 1 && command.to <= cutoff ? toggle : undefined);
       }
-      if (commands.length === 0 && (toggle || sessionMenu)) renderRow(undefined, true, toggle);
+      if (commands.length === 0 && toggle) renderRow(undefined, toggle);
     };
     render();
     if (toggle) {

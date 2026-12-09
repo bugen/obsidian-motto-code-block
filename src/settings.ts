@@ -10,6 +10,7 @@ export const LINE_NUMBER_MODES = ['default', 'always', 'none'] as const;
 export const FOLD_STATES = ['expanded', 'folded', 'partial'] as const;
 export const OUTPUT_TOGGLE_ICONS = ['eye', 'monitor', 'expand', 'book', 'chevron', 'hippo'] as const;
 export const COMMAND_SPACING_MODES = ['small', 'middle', 'large'] as const;
+export const SESSION_MENU_DISPLAYS = ['compact', 'header'] as const;
 
 export type ColorMode = typeof COLOR_MODES[number];
 export type HeaderDisplayMode = typeof HEADER_DISPLAY_MODES[number];
@@ -17,6 +18,7 @@ export type LineNumberMode = typeof LINE_NUMBER_MODES[number];
 export type FoldState = typeof FOLD_STATES[number];
 export type OutputToggleIcon = typeof OUTPUT_TOGGLE_ICONS[number];
 export type CommandSpacing = typeof COMMAND_SPACING_MODES[number];
+export type SessionMenuDisplay = typeof SESSION_MENU_DISPLAYS[number];
 
 export interface OutputBackgroundSettings {
   background: typeof OUTPUT_BACKGROUNDS[number];
@@ -60,6 +62,7 @@ export interface MottoSettings {
   terminalIgnoredCommandSuffixes: string;
   colorInlinePrompts: Record<ColorMode, boolean>;
   commandSpacing: CommandSpacing;
+  sessionMenuDisplay: SessionMenuDisplay;
   tapMyHippo: boolean;
   showIcon: boolean;
   showLanguage: boolean;
@@ -99,6 +102,7 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   terminalIgnoredCommandSuffixes: '^C',
   colorInlinePrompts: { light: true, dark: true },
   commandSpacing: 'middle',
+  sessionMenuDisplay: 'compact',
   tapMyHippo: false,
   showIcon: true,
   showLanguage: true,
@@ -350,6 +354,10 @@ export function parseSettings(data: unknown): MottoSettings {
   if ('commandSpacing' in data) {
     if (isChoice(data.commandSpacing, COMMAND_SPACING_MODES)) settings.commandSpacing = data.commandSpacing;
     else console.warn('[Motto Code Block] Invalid setting "commandSpacing"; using its default.');
+  }
+  if ('sessionMenuDisplay' in data) {
+    if (isChoice(data.sessionMenuDisplay, SESSION_MENU_DISPLAYS)) settings.sessionMenuDisplay = data.sessionMenuDisplay;
+    else console.warn('[Motto Code Block] Invalid setting "sessionMenuDisplay"; using its default.');
   }
   if ('headerDisplay' in data) {
     if (isChoice(data.headerDisplay, HEADER_DISPLAY_MODES)) settings.headerDisplay = data.headerDisplay;

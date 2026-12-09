@@ -22,6 +22,7 @@ interface ReadingDocument {
   docId: string;
   path: string;
   source: string;
+  blocks: ReadonlyMap<number, CodeBlock>;
   sessions: Map<number, SessionState>;
   container?: HTMLElement;
 }
@@ -100,7 +101,7 @@ export class ReadingHeaders {
     const settings = this.getSettings();
     const result = parseCodeBlocks(source, settings);
     reportDiagnostics(result.diagnostics, context.sourcePath);
-    const document = this.documentFor(context, source, element.closest<HTMLElement>(readingScope));
+    const document = this.documentFor(context, source, result.blocks, element.closest<HTMLElement>(readingScope));
     const used = new Set([...this.mounts.values()].filter((mount) => mount.document === document)
       .map((mount) => mount.block.from));
     for (const pre of pres) {
@@ -160,12 +161,15 @@ export class ReadingHeaders {
   }
 
   private documentFor(
-    { docId, sourcePath: path }: MarkdownPostProcessorContext, source: string, container: HTMLElement | null,
+    { docId, sourcePath: path }: MarkdownPostProcessorContext, source: string, blocks: CodeBlock[],
+    container: HTMLElement | null,
   ): ReadingDocument {
     const registered = this.documents.get(docId);
     const current = registered?.path === path && registered.source === source ? registered : undefined;
     if (current && (!container || current.container === container)) return current;
-    const document: ReadingDocument = current ?? { docId, path, source, sessions: new Map() };
+    const document: ReadingDocument = current ?? {
+      docId, path, source, blocks: new Map(blocks.map((block) => [block.from, block])), sessions: new Map(),
+    };
     if (container) document.container = container;
     this.documents.set(docId, document);
     this.pruneDocuments(document);
@@ -195,13 +199,25 @@ export class ReadingHeaders {
     return from === undefined ? undefined : mount.document.sessions.get(from);
   }
 
-  private createSessionMenu(pre: HTMLElement, mount: Mount): SessionMenu {
-    return new SessionMenu(pre.ownerDocument, () => {
+  private sessionMembers(mount: Mount): CodeBlock[] {
+    const from = mount.block.terminal?.sessionFrom;
+    return from === undefined ? [] : [...mount.document.blocks.values()]
+      .filter((block) => block.terminal?.sessionFrom === from);
+  }
+
+  private renderSessionMenu(pre: HTMLElement, mount: Mount, settings: MottoSettings): void {
+    if (!settings.commandBlocks || mount.block.terminal?.session !== 'first') return;
+    const members = this.sessionMembers(mount);
+    const presentation = {
+      display: settings.sessionMenuDisplay,
+      commandCount: sessionCommandCopies(members, terminalContinuationMatcher(settings.terminalContinuationPatterns)).length,
+      hasOutputs: members.some((block) => block.terminal?.output),
+    };
+    const menu = mount.sessionMenu ??= new SessionMenu(pre.ownerDocument, presentation, () => {
       const from = mount.block.terminal?.sessionFrom;
       if (from === undefined) return;
       const settings = this.getSettings();
-      const blocks = parseCodeBlocks(mount.document.source, settings).blocks
-        .filter((block) => block.terminal?.sessionFrom === from);
+      const blocks = this.sessionMembers(mount);
       const commands = sessionCommandCopies(blocks, terminalContinuationMatcher(settings.terminalContinuationPatterns));
       const document = mount.document;
       const act = (update: (state: SessionState) => void, redraw: () => void) => {
@@ -229,6 +245,11 @@ export class ReadingHeaders {
         copyCommands: () => { void copyCode(pre.ownerDocument, commands.join('\n')); },
       };
     });
+    menu.update(presentation);
+    const anchor = mount.header ?? pre;
+    menu.element.hidden = pre.hidden;
+    if (menu.element.nextElementSibling !== anchor) anchor.before(menu.element);
+    menu.attach();
   }
 
   private updateSession(
@@ -388,6 +409,7 @@ export class ReadingHeaders {
         parsed.set(source, blocks);
       }
       const block = blocks.get(mount.block.from);
+      mount.document.blocks = blocks;
       if (block) this.updateBlock(mount, block);
     }
     for (const [pre, mount] of this.mounts) this.render(pre, mount);
@@ -540,6 +562,7 @@ export class ReadingHeaders {
       if (mount.block.terminal?.session) mount.header.dataset.commandSession = mount.block.terminal.session;
       pre.before(mount.header);
     }
+    this.renderSessionMenu(pre, mount, settings);
     this.renderBody(pre, mount);
   }
 
@@ -561,8 +584,6 @@ export class ReadingHeaders {
     if (settings.commandBlocks && mount.block.terminal) {
       const output = mount.block.terminal.output;
       const outputState = mount.outputState;
-      if (mount.block.terminal.session === 'first') mount.sessionMenu ??= this.createSessionMenu(pre, mount);
-      const folded = mount.foldState === 'folded';
       mount.layout = new ReadingCommandView(pre, withSessionPrompt(mount.block, this.sessionFor(mount)?.prompt),
         mount.commandWraps, settings,
         mount.foldState, preview, outputState,
@@ -570,11 +591,7 @@ export class ReadingHeaders {
           Object.assign(outputState, nextOutputState(output, outputState));
           if (mount.layout instanceof ReadingCommandView) mount.layout.setOutputState(outputState);
           this.renderOutputs();
-        }) : undefined, folded ? undefined : mount.sessionMenu);
-      if (folded && mount.header && mount.sessionMenu) {
-        const controls = mount.header.querySelector<HTMLElement>('.motto-header-controls');
-        if (controls) mount.sessionMenu.attach(mount.header, controls);
-      }
+        }) : undefined);
       return;
     }
     if (mount.block.language === 'ansi') {

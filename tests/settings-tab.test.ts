@@ -92,6 +92,16 @@ afterEach(() => {
 });
 
 describe('settings tab', () => {
+  it('saves the session menu display and disables it with Command blocks', async () => {
+    const { row, change, saved } = fixture(true);
+    const select = row('Session menu display').querySelector('select')!;
+    expect(select.value).toBe('compact');
+    change('Session menu display', 'header');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionMenuDisplay).toBe('header'); });
+    change('Command blocks', false);
+    await vi.waitFor(() => { expect(select.disabled).toBe(true); });
+  });
+
   it('falls back to legacy refresh when the declarative API version is unavailable', async () => {
     const { plugin, tab, save, change, row } = fixture(true);
     vi.spyOn(obsidian, 'requireApiVersion').mockReturnValue(false);
