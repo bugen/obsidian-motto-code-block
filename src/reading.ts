@@ -62,7 +62,7 @@ function addedPreElements(records: MutationRecord[]): Set<HTMLElement> {
   const added = new Set<HTMLElement>();
   for (const { addedNodes } of records) {
     for (const node of addedNodes) {
-      if (!(node instanceof (node.ownerDocument?.defaultView?.HTMLElement ?? HTMLElement))) continue;
+      if (!node.instanceOf(HTMLElement)) continue;
       if (node.matches('pre')) added.add(node);
       for (const pre of node.querySelectorAll<HTMLElement>('pre')) added.add(pre);
     }

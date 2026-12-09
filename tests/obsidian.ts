@@ -10,6 +10,14 @@ if (typeof Node !== 'undefined') {
       return this.document.createDocumentFragment();
     },
   });
+  Object.assign(Node.prototype, {
+    instanceOf(this: Node, type: new () => unknown): boolean {
+      if (this instanceof type) return true;
+      const view = this.ownerDocument?.defaultView;
+      const windowType: unknown = view && Reflect.get(view, type.name);
+      return typeof windowType === 'function' && this instanceof windowType;
+    },
+  });
   Node.prototype.createEl = function (tag) {
     if (!this.ownerDocument) throw new Error('DOM helper requires an owner document.');
     const element = this.ownerDocument.createElement(tag);
