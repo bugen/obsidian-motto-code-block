@@ -4,7 +4,7 @@ import { decodeAnsiSource } from './ansi-text';
 import { copyCode, createExpandFooter } from './render';
 import type { CodeBlock } from './codeblock';
 import type { CommandPrompt } from './commands';
-import { COLOR_MODES, isTintedOutputBackground, type MottoSettings, type OutputToggleIcon } from './settings';
+import { COLOR_MODES, isTintedOutputBackground, type ColorMode, type MottoSettings, type OutputToggleIcon } from './settings';
 import { ReadingCodeLayout, shouldShowLineNumbers } from './line-numbers';
 import hippoIcon from './hippo.svg';
 import { replyToHippo, updateHippoSpeech } from './hippo-speech';
@@ -150,25 +150,30 @@ export function setOutputToggle(
   button.replaceChildren();
   for (const mode of COLOR_MODES) {
     const style = styles[mode];
-    const icon = button.createSpan();
-    icon.className = `motto-output-icon motto-output-icon-${mode}`;
-    icon.setAttribute('aria-hidden', 'true');
-    const closing = closes !== style.reverseIcons;
-    if (style.icon === 'hippo') {
-      icon.classList.add('motto-output-icon-hippo');
-      const mark = icon.createSpan();
-      mark.className = 'motto-output-hippo';
-      mark.classList.toggle('motto-output-hippo-flipped', !closing);
-      mark.style.maskImage = `url(${JSON.stringify(hippoIcon)})`;
-      mark.style.setProperty('-webkit-mask-image', mark.style.maskImage);
-    } else {
-      setIcon(icon, OUTPUT_TOGGLE_GLYPHS[style.icon][closing ? 1 : 0]);
-    }
+    appendOutputToggleIcon(button, mode, style.icon, closes !== style.reverseIcons);
     const property = `--motto-output-${mode}-color`;
     if (style.overrideColor) button.style.setProperty(property, style.color);
     else button.style.removeProperty(property);
   }
   updateHippoSpeech(button, tapMyHippo, { open: closes, styles });
+}
+
+export function appendOutputToggleIcon(
+  button: HTMLButtonElement, mode: ColorMode, glyph: OutputToggleIcon, closes: boolean,
+): void {
+  const icon = button.createSpan();
+  icon.className = `motto-output-icon motto-output-icon-${mode}`;
+  icon.setAttribute('aria-hidden', 'true');
+  if (glyph === 'hippo') {
+    icon.classList.add('motto-output-icon-hippo');
+    const mark = icon.createSpan();
+    mark.className = 'motto-output-hippo';
+    mark.classList.toggle('motto-output-hippo-flipped', !closes);
+    mark.style.maskImage = `url(${JSON.stringify(hippoIcon)})`;
+    mark.style.setProperty('-webkit-mask-image', mark.style.maskImage);
+  } else {
+    setIcon(icon, OUTPUT_TOGGLE_GLYPHS[glyph][closes ? 1 : 0]);
+  }
 }
 
 export function commandTools(

@@ -63,6 +63,7 @@ export interface MottoSettings {
   colorInlinePrompts: Record<ColorMode, boolean>;
   commandSpacing: CommandSpacing;
   sessionMenuDisplay: SessionMenuDisplay;
+  sessionOutputToggleIcons: Record<ColorMode, OutputToggleIcon>;
   tapMyHippo: boolean;
   showIcon: boolean;
   showLanguage: boolean;
@@ -103,6 +104,7 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   colorInlinePrompts: { light: true, dark: true },
   commandSpacing: 'middle',
   sessionMenuDisplay: 'compact',
+  sessionOutputToggleIcons: { light: 'eye', dark: 'eye' },
   tapMyHippo: false,
   showIcon: true,
   showLanguage: true,
@@ -293,6 +295,7 @@ export function parseSettings(data: unknown): MottoSettings {
     terminalPromptPatterns: DEFAULT_SETTINGS.terminalPromptPatterns.map((pattern) => ({ ...pattern })),
     terminalContinuationPatterns: DEFAULT_SETTINGS.terminalContinuationPatterns.map((pattern) => ({ ...pattern })),
     colorInlinePrompts: { ...DEFAULT_SETTINGS.colorInlinePrompts },
+    sessionOutputToggleIcons: { ...DEFAULT_SETTINGS.sessionOutputToggleIcons },
     headerStyles: {
       light: { ...DEFAULT_SETTINGS.headerStyles.light },
       dark: { ...DEFAULT_SETTINGS.headerStyles.dark },
@@ -358,6 +361,17 @@ export function parseSettings(data: unknown): MottoSettings {
   if ('sessionMenuDisplay' in data) {
     if (isChoice(data.sessionMenuDisplay, SESSION_MENU_DISPLAYS)) settings.sessionMenuDisplay = data.sessionMenuDisplay;
     else console.warn('[Motto Code Block] Invalid setting "sessionMenuDisplay"; using its default.');
+  }
+  if ('sessionOutputToggleIcons' in data) {
+    const icons = data.sessionOutputToggleIcons;
+    if (isRecord(icons)) {
+      for (const mode of COLOR_MODES) {
+        if (!(mode in icons)) continue;
+        const icon = icons[mode];
+        if (isChoice(icon, OUTPUT_TOGGLE_ICONS)) settings.sessionOutputToggleIcons[mode] = icon;
+        else console.warn(`[Motto Code Block] Invalid setting "sessionOutputToggleIcons.${mode}"; using its default.`);
+      }
+    } else console.warn('[Motto Code Block] Invalid setting "sessionOutputToggleIcons"; using defaults.');
   }
   if ('headerDisplay' in data) {
     if (isChoice(data.headerDisplay, HEADER_DISPLAY_MODES)) settings.headerDisplay = data.headerDisplay;

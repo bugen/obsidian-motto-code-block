@@ -102,6 +102,29 @@ describe('settings tab', () => {
     await vi.waitFor(() => { expect(select.disabled).toBe(true); });
   });
 
+  it('saves and resets session output icons separately for each theme', async () => {
+    const { row, change, reset, saved } = fixture(true);
+    const name = 'Session output toggle icon';
+    const select = () => row(name).querySelector('select')!;
+    const options = (element: HTMLSelectElement) => [...element.options].map(({ value, text }) => [value, text]);
+    expect(options(select())).toEqual(options(row('Output toggle icon').querySelector('select')!));
+    expect(select().disabled).toBe(true);
+    change('Session menu display', 'header');
+    await vi.waitFor(() => { expect(select().disabled).toBe(false); });
+    change(name, 'book');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'eye' }); });
+    change('Editing theme', 'dark');
+    await vi.waitFor(() => { expect(select().value).toBe('eye'); });
+    change(name, 'hippo');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'hippo' }); });
+    expect(saved[saved.length - 1]?.outputToggleStyles).toEqual(DEFAULT_SETTINGS.outputToggleStyles);
+    reset(name);
+    await vi.waitFor(() => {
+      expect(select().value).toBe('eye');
+      expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'eye' });
+    });
+  });
+
   it('falls back to legacy refresh when the declarative API version is unavailable', async () => {
     const { plugin, tab, save, change, row } = fixture(true);
     vi.spyOn(obsidian, 'requireApiVersion').mockReturnValue(false);
@@ -317,7 +340,7 @@ describe('settings tab', () => {
     expect(marked()).toEqual([
       'Icon size', 'Language label style', 'Header background', 'Custom background color',
       'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color', 'Color inline prompts',
-      'Output background', 'Output background amount',
+      'Session output toggle icon', 'Output background', 'Output background amount',
       'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color',
     ]);
     expect(row('Icon size').querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Light');

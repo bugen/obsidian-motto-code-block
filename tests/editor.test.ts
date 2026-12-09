@@ -695,7 +695,7 @@ describe('live preview headers', () => {
       '```sh cmd multi user:demo prompt-display:inline', 'ls', 'pwd', '```', '```ansi', 'one', '```',
       '```sh cmd user:demo prompt-display:inline', 'id', '```', '```ansi', 'two', '```',
     ].join('\n');
-    const { view } = fixture(true, doc, { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
+    const { view, updateSettings } = fixture(true, doc, { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
     view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
     const bar = view.contentDOM.querySelector('.motto-session-bar')!;
     expect(bar.querySelector('.motto-session-count')?.textContent).toBe('3 commands');
@@ -705,10 +705,31 @@ describe('live preview headers', () => {
     const trigger = bar.querySelector<HTMLButtonElement>('.motto-session-menu')!;
     expect(shortcuts.nextElementSibling).toBe(trigger);
     expect(trigger.querySelector('svg path')?.getAttribute('d')).toBe('M4 8.5h16 M4 15.5h16');
-    const shortcut = (label: string) => bar.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-    shortcut('Open all outputs').click();
+    const open = shortcuts.querySelector<HTMLButtonElement>('button[aria-label="Open all outputs"]')!;
+    const close = shortcuts.querySelector<HTMLButtonElement>('button[aria-label="Close all outputs"]')!;
+    expect(open.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('eye');
+    open.focus();
+    const settings = parseSettings({
+      sessionMenuDisplay: 'header',
+      sessionOutputToggleIcons: { light: 'book', dark: 'hippo' },
+    });
+    updateSettings(settings);
+    expect(document.activeElement).toBe(open);
+    expect(open.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('book-open');
+    expect(close.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('book');
+    expect(open.querySelector('.motto-output-icon-dark .motto-output-hippo-flipped')).not.toBeNull();
+    expect(close.querySelector('.motto-output-icon-dark .motto-output-hippo:not(.motto-output-hippo-flipped)')).not.toBeNull();
+    updateSettings({
+      ...settings, outputToggleStyles: {
+        ...settings.outputToggleStyles, light: { ...settings.outputToggleStyles.light, icon: 'monitor', reverseIcons: true },
+      },
+    });
+    expect(bar.querySelector('button[aria-label="Open all outputs"]')).toBe(open);
+    expect(open.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('book-open');
+    expect(view.contentDOM.querySelector('.motto-output-toggle .motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('monitor-off');
+    open.click();
     expect([...view.contentDOM.querySelectorAll('.motto-command-output code')].map((el) => el.textContent)).toEqual(['one', 'two']);
-    shortcut('Close all outputs').click();
+    close.click();
     expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();
     trigger.click();
     expect(Menu.active!.items.map(({ title }) => title).filter((title) => title.startsWith('Prompt: ')))

@@ -13,6 +13,15 @@ describe('saved settings', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuDisplay"'));
   });
 
+  it('loads session output icons independently and falls back only for invalid theme values', () => {
+    const outputToggleStyles = { light: { icon: 'book' }, dark: { icon: 'monitor' } };
+    expect(parseSettings({ outputToggleStyles }).sessionOutputToggleIcons).toEqual({ light: 'eye', dark: 'eye' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const settings = parseSettings({ outputToggleStyles, sessionOutputToggleIcons: { light: 'missing', dark: 'hippo' } });
+    expect(settings.sessionOutputToggleIcons).toEqual({ light: 'eye', dark: 'hippo' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionOutputToggleIcons.light"'));
+  });
+
   it('migrates ordered prompt patterns and preserves each enabled state on reload', () => {
     const settings = parseSettings({ terminalPromptPatterns: '^first\\$\r\n\r\n^second\\$' });
     expect(settings.terminalPromptPatterns.slice(0, 2).map(({ source, enabled }) => [source, enabled])).toEqual([

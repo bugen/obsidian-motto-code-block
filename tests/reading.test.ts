@@ -449,6 +449,15 @@ describe('reading mode headers', () => {
     const shortcuts = bar.querySelector<HTMLElement>('.motto-session-shortcuts')!;
     expect(shortcuts.hidden).toBe(false);
     expect(shortcuts.querySelectorAll('button:disabled')).toHaveLength(2);
+    updateSettings(parseSettings({
+      sessionMenuDisplay: 'header',
+      sessionOutputToggleIcons: { light: 'monitor', dark: 'chevron' },
+      outputToggleStyles: { light: { icon: 'book', reverseIcons: true }, dark: { icon: 'hippo' } },
+    }));
+    const icons = (mode: string) => [...shortcuts.querySelectorAll(`.motto-output-icon-${mode} svg`)]
+      .map((icon) => icon.getAttribute('data-icon'));
+    expect(icons('light')).toEqual(['monitor', 'monitor-off']);
+    expect(icons('dark')).toEqual(['chevron-down', 'chevron-up']);
   });
 
   it('opens, closes and resets only the chosen session, including outputs mounted later', async () => {

@@ -212,6 +212,7 @@ export class ReadingHeaders {
       display: settings.sessionMenuDisplay,
       commandCount: sessionCommandCopies(members, terminalContinuationMatcher(settings.terminalContinuationPatterns)).length,
       hasOutputs: members.some((block) => block.terminal?.output),
+      outputToggleIcons: settings.sessionOutputToggleIcons,
     };
     const menu = mount.sessionMenu ??= new SessionMenu(pre.ownerDocument, presentation, () => {
       const from = mount.block.terminal?.sessionFrom;

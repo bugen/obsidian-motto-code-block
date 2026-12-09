@@ -1,9 +1,10 @@
 import type { EditorView } from '@codemirror/view';
 import { Menu, Notice, setIcon, setTooltip } from 'obsidian';
+import { appendOutputToggleIcon } from './command-render';
 import { createEl, createFragment } from './dom';
 import type { CodeBlock } from './codeblock';
 import { createTerminalIcon } from './render';
-import type { SessionMenuDisplay } from './settings';
+import { COLOR_MODES, type MottoSettings, type SessionMenuDisplay } from './settings';
 
 export type SessionOutputAction = 'open-outputs' | 'close-outputs' | 'reset-outputs';
 export type SessionPromptMode = 'hide' | 'inline' | 'header';
@@ -36,12 +37,13 @@ export interface SessionMenuPresentation {
   display: SessionMenuDisplay;
   commandCount: number;
   hasOutputs: boolean;
+  outputToggleIcons: MottoSettings['sessionOutputToggleIcons'];
 }
 
 const outputs = [
-  ['open-outputs', 'Open all outputs', 'eye'],
-  ['close-outputs', 'Close all outputs', 'eye-off'],
-  ['reset-outputs', 'Reset output states', undefined],
+  ['open-outputs', 'Open all outputs'],
+  ['close-outputs', 'Close all outputs'],
+  ['reset-outputs', 'Reset output states'],
 ] as const;
 
 const gutterGap = 6;
@@ -56,7 +58,8 @@ export class SessionMenu {
   private readonly controls: HTMLSpanElement;
   private readonly trigger: HTMLButtonElement;
   private readonly shortcuts: HTMLSpanElement;
-  private readonly outputButtons: HTMLButtonElement[] = [];
+  private readonly outputButtons = new Map<'open-outputs' | 'close-outputs', HTMLButtonElement>();
+  private outputToggleIcons?: SessionMenuPresentation['outputToggleIcons'];
   private readonly resize: ResizeObserver;
   private readonly getActions: () => SessionMenuActions | undefined;
   private readonly refocus: (() => void) | undefined;
@@ -89,10 +92,10 @@ export class SessionMenu {
     controls.className = 'motto-session-controls';
     this.shortcuts = controls.createSpan();
     this.shortcuts.className = 'motto-session-shortcuts';
-    for (const [action, label, icon] of outputs) {
-      if (!icon) continue;
-      const button = this.createButton(this.shortcuts, label, icon);
-      this.outputButtons.push(button);
+    for (const [action, label] of outputs) {
+      if (action === 'reset-outputs') continue;
+      const button = this.createButton(this.shortcuts, label);
+      this.outputButtons.set(action, button);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
         this.actions()?.changeOutputs(action);
@@ -103,14 +106,21 @@ export class SessionMenu {
     this.update(presentation);
   }
 
-  update({ display, commandCount, hasOutputs }: SessionMenuPresentation): void {
+  update({ display, commandCount, hasOutputs, outputToggleIcons }: SessionMenuPresentation): void {
     if (this.element.dataset.display !== display) this.menu?.hide();
     this.element.dataset.display = display;
     this.terminalIcon.hidden = display !== 'header';
     this.shortcuts.hidden = display !== 'header';
     const countLabel = `${commandCount} ${commandCount === 1 ? 'command' : 'commands'}`;
     if (this.count.textContent !== countLabel) this.count.textContent = countLabel;
-    for (const button of this.outputButtons) button.disabled = !hasOutputs;
+    for (const [action, button] of this.outputButtons) {
+      button.disabled = !hasOutputs;
+      if (this.outputToggleIcons !== outputToggleIcons) {
+        button.replaceChildren();
+        for (const mode of COLOR_MODES) appendOutputToggleIcon(button, mode, outputToggleIcons[mode], action === 'close-outputs');
+      }
+    }
+    this.outputToggleIcons = outputToggleIcons;
   }
 
   private actions(): SessionMenuActions | undefined {
@@ -119,12 +129,11 @@ export class SessionMenu {
     return actions;
   }
 
-  private createButton(parent: HTMLElement, label: string, icon?: string): HTMLButtonElement {
+  private createButton(parent: HTMLElement, label: string): HTMLButtonElement {
     const button = parent.createEl('button');
     button.className = 'motto-command-button';
     button.type = 'button';
     button.setAttribute('aria-label', label);
-    if (icon) setIcon(button, icon);
     setTooltip(button, label);
     return button;
   }

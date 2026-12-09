@@ -851,7 +851,7 @@ body.theme-dark .motto-output-wide-dark {
 .motto-session-count { color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); }
 .motto-session-bar[data-display="compact"] .motto-session-count::before { content: "\00b7"; margin-inline-end: 6px; }
 .motto-session-shortcuts { gap: 2px; }
-.motto-session-shortcuts > button.motto-command-button { width: 28px; height: 28px; }
+.motto-session-shortcuts > button.motto-command-button { width: 28px; height: 28px; padding-inline: 2px; }
 .motto-session-shortcuts > button.motto-command-button:disabled { opacity: 0.45; cursor: default; }
 .motto-session-controls > button.motto-session-menu {
   width: 38px;
@@ -948,6 +948,7 @@ body.theme-dark .motto-output-icon-dark { display: inline-flex; }
 }
 
 .motto-output-hippo-flipped { transform: scaleX(-1); }
+.motto-session-shortcuts .motto-output-hippo { width: 21px; height: 14px; }
 
 .motto-hippo-block {
   position: relative;
