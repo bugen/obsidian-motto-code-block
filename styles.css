@@ -737,40 +737,52 @@ button.motto-command-prompt:focus-visible {
 
 .motto-command-row > .motto-command-tools + pre { grid-area: 1 / 2; }
 
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap {
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) {
   display: flow-root;
 }
 
 /* Keep controls above the theme's positioned pre without moving the side menu's anchor. */
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-prompt,
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-tools > .motto-command-button {
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-prompt,
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-tools > .motto-command-button {
   z-index: 1;
 }
 
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-prompt {
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-prompt {
   position: relative;
   float: inline-start;
   max-inline-size: 40%;
   margin-inline-end: 12px;
 }
 
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-tools {
+.motto-mobile-command-row.motto-command-wrap:not(.motto-command-inline-prompt) {
+  padding-inline-start: calc(15px + 16px + 12px);
+}
+
+/* Park the symbol in the command's leading inset without shifting its first line. */
+.motto-mobile-command-row.motto-command-wrap:not(.motto-command-inline-prompt) > .motto-command-prompt {
+  inline-size: 16px;
+  margin-inline-start: -28px;
+}
+
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-tools {
   float: inline-end;
   block-size: 1lh;
   padding-inline-start: 12px;
 }
 
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap > .motto-command-tools > .motto-command-button:not(.motto-session-menu) {
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > .motto-command-tools > .motto-command-button:not(.motto-session-menu) {
   max-block-size: 100%;
 }
 
-.markdown-rendered .motto-command-row.motto-command-inline-prompt.motto-command-wrap > pre {
+.markdown-rendered .motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > pre {
   overflow: visible;
 }
 
-.motto-command-row.motto-command-inline-prompt.motto-command-wrap > pre > code {
+.motto-command-row.motto-command-wrap:is(.motto-command-inline-prompt, .motto-mobile-command-row) > pre > code {
   display: inline;
 }
+
+.motto-command-tools > button.motto-session-menu { order: -1; }
 
 body:not(.theme-dark) .motto-output-wide-light,
 body.theme-dark .motto-output-wide-dark {
@@ -1542,10 +1554,6 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   padding-block: 0;
 }
 
-.motto-mobile-commands .motto-command-marker > .motto-command-tools > button.motto-session-menu {
-  order: -1;
-}
-
 .motto-mobile-commands .motto-output-tools > button.motto-raw-copy {
   inline-size: var(--motto-output-toggle-width, 24px);
   padding-inline: 0;
@@ -1687,6 +1695,11 @@ body.theme-dark .motto-raw-copy > :nth-child(3) { color: #93c5fd; }
   .motto-command-header { flex-wrap: wrap; }
   .motto-command-header > .motto-header-title { flex: 1; }
   .motto-command-context { order: 1; flex: 0 0 100%; padding: 4px 15px 8px; }
-  .motto-command-row { grid-template-columns: 16px minmax(0, 1fr); gap: 8px 12px; }
-  .motto-command-row.motto-command-inline-prompt { grid-template-columns: fit-content(40%) minmax(0, 1fr); }
+  .motto-command-row:not(.motto-mobile-command-row) {
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .motto-command-row.motto-command-inline-prompt:not(.motto-mobile-command-row) {
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  }
 }

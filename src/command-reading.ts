@@ -1,3 +1,4 @@
+import { Platform } from 'obsidian';
 import type { CodeBlock, CommandSessionPosition } from './codeblock';
 import { commandBodyRanges, commandContinuationPrefixes, commandCopyText, formatCommandPrompt, splitCommands, type CommandRange } from './commands';
 import { cloneCodeRange, commandOutputPreview, commandPrompt, commandTools, highlightCode, inlinePromptColorClasses, outputBackgroundMixProperties, setOutputToggle } from './command-render';
@@ -25,7 +26,7 @@ export class ReadingCommandView {
   private outputState: OutputState | undefined;
 
   constructor(
-    pre: HTMLElement, block: CodeBlock, wrappedCommands: Set<number>,
+    pre: HTMLElement, block: CodeBlock, commandWraps: Map<number, boolean>,
     settings: Pick<MottoSettings, 'outputToggleStyles' | 'tapMyHippo' | 'commandSpacing' | 'colorInlinePrompts' |
       'terminalContinuationPatterns'>,
     foldState: FoldState, preview: number | undefined,
@@ -38,6 +39,7 @@ export class ReadingCommandView {
     this.outputState = outputState;
     this.expanded = foldState === 'expanded';
     this.tapMyHippo = settings.tapMyHippo;
+    const mobile = Platform.isMobile;
     const document = pre.ownerDocument;
     const view = this.view = createEl(document, 'div');
     view.className = `motto-command-view motto-command-spacing-${settings.commandSpacing}`;
@@ -75,14 +77,14 @@ export class ReadingCommandView {
       const renderRow = (command: CommandRange | undefined, first: boolean, toggleOutput?: () => void) => {
         const row = view.createDiv();
         row.className = 'motto-command-row';
+        row.classList.toggle('motto-mobile-command-row', mobile);
         const text = command ? commandCopyText(block, command, prefixes) : toggleOutput ? '' : null;
         let commandPre: HTMLPreElement | null = null;
         if (command || toggleOutput) {
           row.classList.toggle('motto-command-inline-prompt', Boolean(prompt.inlineContext));
-          row.classList.toggle('motto-command-wrap', command !== undefined && wrappedCommands.has(command.from));
+          row.classList.toggle('motto-command-wrap', command !== undefined && (commandWraps.get(command.from) ?? mobile));
           row.append(commandPrompt(document, prompt, command ? () => {
-            if (row.classList.toggle('motto-command-wrap')) wrappedCommands.add(command.from);
-            else wrappedCommands.delete(command.from);
+            commandWraps.set(command.from, row.classList.toggle('motto-command-wrap'));
           } : undefined));
           commandPre = row.createEl('pre');
           if (command && code) {
@@ -106,7 +108,7 @@ export class ReadingCommandView {
         }
         const tools = commandTools(document, text, this.outputState?.open === true, this.styles,
           toggleOutput, this.tapMyHippo, this.partialOutput);
-        row.insertBefore(tools, prompt.inlineContext ? commandPre : null);
+        row.insertBefore(tools, mobile || prompt.inlineContext ? commandPre : null);
         if (first) sessionMenu?.attach(view, tools);
       };
       for (const [index, command] of commands.entries()) {

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
 import * as obsidian from 'obsidian';
-import { App, type Editor, type MarkdownPostProcessor, type MarkdownPostProcessorContext, type MarkdownRenderChild } from 'obsidian';
+import { App, Platform, type Editor, type MarkdownPostProcessor, type MarkdownPostProcessorContext, type MarkdownRenderChild } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ansiIcon from '../src/ansi.svg';
 import hippoIcon from '../src/hippo.svg';
@@ -56,6 +56,7 @@ afterEach(() => {
   for (const renderer of renderers.splice(0)) renderer.destroy();
   document.body.replaceChildren();
   document.body.classList.remove('theme-dark');
+  Platform.isMobile = false;
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -1485,6 +1486,39 @@ describe('reading mode headers', () => {
     expect(wrapped()).toBe(false);
     expect(output.getAttribute('aria-expanded')).toBe('true');
   });
+
+  it.each(['prompt-display:inline user:dev', 'prompt-display:inline'])(
+    'defaults to wrapping around the mobile toolbar and remembers an unwrapped command (%s)', async (options) => {
+      Platform.isMobile = true;
+      const commands = 'ls ./weekly-archive --sort=size\npwd';
+      const { renderer, context, updateSettings } = fixture(
+        `\`\`\`sh cmd multi ${options}\n${commands}\n\`\`\``,
+      );
+      const shell = block(commands, 'sh');
+      shell.section.classList.add('markdown-rendered');
+      const stylesheet = document.createElement('style');
+      stylesheet.textContent = readFileSync(new NodeURL('../styles.css', import.meta.url), 'utf8');
+      document.head.append(stylesheet);
+      try {
+        await renderer.process(shell.section, context);
+        const rows = () => [...shell.section.querySelectorAll('.motto-command-row')];
+        const layouts = () => rows().map((row) => getComputedStyle(row).display);
+        const toggle = () => rows()[0]!.querySelector<HTMLButtonElement>('.motto-command-prompt')!.click();
+        expect(layouts()).toEqual(['flow-root', 'flow-root']);
+        toggle();
+        updateSettings({ ...DEFAULT_SETTINGS, commandSpacing: 'large' });
+        const firstPre = rows()[0]!.querySelector('pre')!;
+        expect(getComputedStyle(firstPre).whiteSpace).toBe('pre');
+        expect(getComputedStyle(firstPre).overflow).toBe('auto');
+        expect(layouts()).toEqual(['grid', 'flow-root']);
+        toggle();
+        expect(layouts()).toEqual(['flow-root', 'flow-root']);
+        expect(rows().map((row) => row.querySelector('code')?.textContent)).toEqual(commands.split('\n'));
+      } finally {
+        stylesheet.remove();
+      }
+    },
+  );
 
   it.each(['expand', 'unfold'])('pairs separately rendered output-first sections and honors ANSI %s', async (option) => {
     const { renderer, context, children } = fixture(`\`\`\`sh\npwd\n\`\`\`\n\`\`\`ansi ${option}\n/srv/app\n\`\`\``);

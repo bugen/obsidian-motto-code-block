@@ -36,7 +36,7 @@ interface Mount {
   expandFooter: HTMLDivElement | null;
   layout: { destroy(): void } | null;
   outputState: OutputState | undefined;
-  wrappedCommands: Set<number>;
+  commandWraps: Map<number, boolean>;
   noteBodyChange?: NoteFoldChange;
   noteOutputChange?: NoteFoldChange;
   sessionMenu?: SessionMenu;
@@ -133,7 +133,7 @@ export class ReadingHeaders {
       const mount: Mount = {
         child, header: null, block, document,
         foldState: 'expanded', foldOverride: undefined, expandFooter: null, layout: null, outputState: undefined,
-        wrappedCommands: new Set(),
+        commandWraps: new Map(),
       };
       const folds = this.foldsFor(pre, context.sourcePath);
       if (folds) this.applyNoteFolds(pre, mount, settings, folds);
@@ -403,7 +403,7 @@ export class ReadingHeaders {
   }
 
   private updateBlock(mount: Mount, block: CodeBlock): void {
-    if (mount.block.text !== block.text) mount.wrappedCommands.clear();
+    if (mount.block.text !== block.text) mount.commandWraps.clear();
     if (mount.block.fold !== block.fold || mount.block.previewLines !== block.previewLines) {
       mount.foldOverride = undefined;
     }
@@ -564,7 +564,7 @@ export class ReadingHeaders {
       if (mount.block.terminal.session === 'first') mount.sessionMenu ??= this.createSessionMenu(pre, mount);
       const folded = mount.foldState === 'folded';
       mount.layout = new ReadingCommandView(pre, withSessionPrompt(mount.block, this.sessionFor(mount)?.prompt),
-        mount.wrappedCommands, settings,
+        mount.commandWraps, settings,
         mount.foldState, preview, outputState,
         output && outputState ? () => this.preserveScroll(pre, () => {
           Object.assign(outputState, nextOutputState(output, outputState));
