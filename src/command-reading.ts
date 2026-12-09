@@ -25,7 +25,7 @@ export class ReadingCommandView {
   private outputState: OutputState | undefined;
 
   constructor(
-    pre: HTMLElement, block: CodeBlock, commandWraps: Map<number, boolean>,
+    pre: HTMLElement, block: CodeBlock, commandWraps: Map<number, boolean>, sessionWrap: boolean | undefined,
     settings: Pick<MottoSettings, 'outputToggleStyles' | 'tapMyHippo' | 'commandSpacing' | 'colorInlinePrompts' |
       'terminalContinuationPatterns'>,
     foldState: FoldState, preview: number | undefined,
@@ -80,7 +80,7 @@ export class ReadingCommandView {
         let commandPre: HTMLPreElement | null = null;
         if (command || toggleOutput) {
           row.classList.toggle('motto-command-inline-prompt', Boolean(prompt.inlineContext));
-          row.classList.toggle('motto-command-wrap', command !== undefined && (commandWraps.get(command.from) ?? mobile));
+          row.classList.toggle('motto-command-wrap', command !== undefined && (commandWraps.get(command.from) ?? sessionWrap ?? mobile));
           row.append(commandPrompt(document, prompt, command ? () => {
             commandWraps.set(command.from, row.classList.toggle('motto-command-wrap'));
           } : undefined));

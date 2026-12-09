@@ -27,6 +27,7 @@ export interface SessionMenuActions {
   hasOutputs: boolean;
   hasCommands: boolean;
   changeOutputs(action: SessionOutputAction): void;
+  changeWrap(wrap: boolean): void;
   changePrompt(mode: SessionPromptMode): void;
   writePrompt?(mode: SessionPromptMode): void;
   editBoundaries?(): void;
@@ -290,6 +291,11 @@ export class SessionMenu {
       menu.addItem((item) => item.setTitle(label)
         .onClick(run(() => actions.changePrompt(mode))));
     }
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle('Wrap all commands').setDisabled(!actions.hasCommands)
+      .onClick(run(() => actions.changeWrap(true))));
+    menu.addItem((item) => item.setTitle('Unwrap all commands').setDisabled(!actions.hasCommands)
+      .onClick(run(() => actions.changeWrap(false))));
     menu.addSeparator();
     const edit = actions.editBoundaries?.bind(actions);
     if (edit) {

@@ -120,9 +120,10 @@ function measureTerminalControls(view: EditorView): void {
   });
 }
 
-function preserveScroll(view: EditorView, effect: StateEffect<unknown>): StateEffect<unknown>[] {
+function preserveScroll(view: EditorView, effect: StateEffect<unknown> | StateEffect<unknown>[]): StateEffect<unknown>[] {
   // Keep the viewport from following the document bottom when a block changes height.
-  return typeof view.scrollSnapshot === 'function' ? [effect, view.scrollSnapshot()] : [effect];
+  const effects = Array.isArray(effect) ? effect : [effect];
+  return typeof view.scrollSnapshot === 'function' ? [...effects, view.scrollSnapshot()] : effects;
 }
 
 function dispatchFoldClick(view: EditorView, from: number, effect: StateEffect<unknown>): void {
@@ -1256,6 +1257,11 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
           effects: preserveScroll(view, changeSessionOutputs.of({ from, action })),
           ...(affected ? { selection: { anchor: affected.from } } : {}),
         });
+      }),
+      changeWrap: (wrap) => run(() => {
+        const effects = members.flatMap((block) => splitCommands(block.text, block.language, block.terminal?.multi)
+          .map(({ startLine }) => changeCommandWrap.of({ from: snapshot.line(block.startLine + startLine + 2).from, wrap })));
+        if (effects.length) view.dispatch({ effects: preserveScroll(view, effects) });
       }),
       changePrompt: (mode) => run(() => {
         view.dispatch({ effects: preserveScroll(view, changeSessionPrompt.of({ from, mode })) });

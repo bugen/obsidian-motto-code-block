@@ -15,6 +15,7 @@ import { terminalContinuationMatcher } from './terminal-continuation';
 interface SessionState {
   outputAction?: SessionOutputAction;
   expandOutputOwners?: boolean;
+  wrap?: boolean;
   prompt?: SessionPromptMode;
 }
 
@@ -242,6 +243,15 @@ export class ReadingHeaders {
           state.outputAction = action;
           if (action === 'open-outputs') state.expandOutputOwners = true;
         }, () => this.updateSession(document, blocks, action, this.foldsFor(pre, document.path))),
+        changeWrap: (wrap) => act((state) => {
+          state.wrap = wrap;
+        }, () => {
+          for (const [memberPre, member] of this.mounts) {
+            if (member.document !== document || member.block.terminal?.sessionFrom !== from) continue;
+            member.commandWraps.clear();
+            this.renderBody(memberPre, member);
+          }
+        }),
         changePrompt: (mode) => act((state) => {
           state.prompt = mode;
         }, () => this.updateSession(document, blocks)),
@@ -587,8 +597,9 @@ export class ReadingHeaders {
     if (settings.commandBlocks && mount.block.terminal) {
       const output = mount.block.terminal.output;
       const outputState = mount.outputState;
-      mount.layout = new ReadingCommandView(pre, withSessionPrompt(mount.block, this.sessionFor(mount)?.prompt),
-        mount.commandWraps, settings,
+      const session = this.sessionFor(mount);
+      mount.layout = new ReadingCommandView(pre, withSessionPrompt(mount.block, session?.prompt),
+        mount.commandWraps, session?.wrap, settings,
         mount.foldState, preview, outputState,
         output && outputState ? () => this.preserveScroll(pre, () => {
           Object.assign(outputState, nextOutputState(output, outputState));

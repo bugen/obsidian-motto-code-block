@@ -750,10 +750,38 @@ describe('live preview headers', () => {
     close.click();
     expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();
     trigger.click();
-    expect(Menu.active!.items.map(({ title }) => title).filter((title) => title.startsWith('Prompt: ')))
-      .toEqual(['Prompt: Hide', 'Prompt: Inline', 'Prompt: Header']);
+    const items = Menu.active!.items.map(({ title }) => title);
+    const promptIndex = items.indexOf('Prompt: Hide');
+    expect(promptIndex).toBeGreaterThanOrEqual(0);
+    expect(items.slice(promptIndex, promptIndex + 5))
+      .toEqual(['Prompt: Hide', 'Prompt: Inline', 'Prompt: Header', 'Wrap all commands', 'Unwrap all commands']);
     Menu.active!.choose('Prompt: Hide');
     expect(view.contentDOM.querySelector('.motto-command-prompt')?.textContent).toBe('$');
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('wraps and unwraps a single session, including continuations and folded command rows', () => {
+    const doc = [
+      'Intro', '',
+      '```sh cmd multi', 'printf \\', '  hello', 'pwd', '```', '```ansi expand', 'paired output', '```',
+      '```sh cmd fold', 'ls', '```',
+      '',
+      '```sh cmd', 'whoami', '```', '```sh cmd', 'id', '```',
+    ].join('\n');
+    const { view } = fixture(true, doc);
+    const lines = (className: string) => [...view.contentDOM.querySelectorAll(`.motto-command-line.${className}`)]
+      .map((line) => line.textContent?.trim().replace(/^\$\s*/, ''));
+    chooseSession(view, 'Wrap all commands');
+    expect(lines('motto-command-wrap')).toEqual(['printf \\', 'hello', 'pwd']);
+    const fold = view.contentDOM.querySelector<HTMLButtonElement>('.motto-header-toggle[aria-expanded="false"]')!;
+    fold.click();
+    expect(lines('motto-command-wrap')).toEqual(['printf \\', 'hello', 'pwd', 'ls']);
+    chooseSession(view, 'Unwrap all commands');
+    expect(lines('motto-command-wrap')).toEqual([]);
+    expect(lines('motto-command-nowrap')).toEqual(['printf \\', 'hello', 'pwd', 'ls']);
+    view.contentDOM.querySelector<HTMLButtonElement>('.motto-command-prompt[aria-label="Toggle command wrapping"]')!.click();
+    expect(lines('motto-command-wrap')).toEqual(['printf \\', 'hello']);
+    expect(view.contentDOM.querySelector('.motto-command-output code')?.textContent).toBe('paired output');
     expect(view.state.doc.toString()).toBe(doc);
   });
 

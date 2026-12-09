@@ -560,6 +560,44 @@ describe('reading mode headers', () => {
     expect(output(lastOutput)?.querySelector('.motto-expand-button')).toBeNull();
   });
 
+  it('wraps and unwraps only the chosen session, including command rows mounted later', async () => {
+    const command = 'printf \\\n  hello';
+    const { renderer, context } = fixture([
+      `\`\`\`bash cmd multi\n${command}\npwd\n\`\`\``, '```ansi expand\npaired output\n```',
+      '```bash cmd\nls\n```',
+      '',
+      '```bash cmd\nwhoami\n```', '```bash cmd\nid\n```',
+    ].join('\n'));
+    const pane = document.body.createDiv();
+    pane.className = 'markdown-preview-view';
+    const first = block(`${command}\npwd`, 'bash');
+    const output = block('paired output', 'ansi');
+    const other = block('whoami', 'bash');
+    pane.append(first.section, output.section, other.section);
+    for (const { section } of [first, output, other]) await renderer.process(section, context);
+
+    const action = (title: string) => {
+      first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+      Menu.active!.choose(title);
+    };
+    const wrapped = () => [...pane.querySelectorAll('.motto-command-row.motto-command-wrap code')].map((row) => row.textContent);
+    const prompt = () => first.section.querySelector<HTMLButtonElement>('.motto-command-prompt')!;
+    action('Wrap all commands');
+    expect(wrapped()).toEqual([command, 'pwd']);
+
+    const last = block('ls', 'bash');
+    pane.insertBefore(last.section, other.section);
+    await renderer.process(last.section, context);
+    expect(wrapped()).toEqual([command, 'pwd', 'ls']);
+    prompt().click();
+    expect(wrapped()).toEqual(['pwd', 'ls']);
+    action('Wrap all commands');
+    expect(wrapped()).toEqual([command, 'pwd', 'ls']);
+    action('Unwrap all commands');
+    expect(wrapped()).toEqual([]);
+    expect(output.section.querySelector('.motto-command-output:not([hidden]) code')?.textContent).toBe('paired output');
+  });
+
   it('keeps session defaults through lazy unmounts until a bulk action in that pane replaces them', async () => {
     const { renderer, context, children } = fixture(
       '```bash cmd\npwd\n```\n```ansi\n/work\n```\n```bash cmd\nls\n```\n```ansi\nexample\n```',
