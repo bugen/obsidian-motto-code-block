@@ -31,6 +31,7 @@ function fixture(declarative = false) {
         if (item.type !== 'group') throw new Error('Unsupported settings definition.');
         const group = parent.createEl('section');
         group.className = item.cls ?? '';
+        if (item.heading) new Setting(group).setName(item.heading).setHeading().nameEl.setAttribute('role', 'heading');
         for (const child of item.items ?? []) render(child, group);
       } else if (item.render) {
         const cleanup = item.render(new Setting(parent), new SettingGroup(parent));
@@ -251,11 +252,14 @@ describe('settings tab', () => {
     await vi.waitFor(() => {
       expect(row('Command languages').querySelector('textarea')?.disabled).toBe(true);
       expect(row('Output languages').querySelector('textarea')?.disabled).toBe(true);
+      expect(row('Session menu display').querySelector('select')?.disabled).toBe(true);
+      expect(row('Ignored terminal command suffixes').querySelector('textarea')?.disabled).toBe(false);
     });
     reset('Command blocks');
     await vi.waitFor(() => {
       expect(row('Command languages').querySelector('textarea')?.disabled).toBe(false);
       expect(row('Output languages').querySelector('textarea')?.disabled).toBe(false);
+      expect(row('Session menu display').querySelector('select')?.disabled).toBe(false);
     });
     tab.hide();
     tab.update();
@@ -278,19 +282,32 @@ describe('settings tab', () => {
     await vi.waitFor(() => { expect(plugin.settings.headerStyles.dark.titleBold).toBe(true); });
   });
 
-  it('groups behavior and appearance by target beneath the theme selector', () => {
-    const { tab, row } = fixture();
+  it.each([false, true])('groups settings by target beneath the theme selector (declarative=%s)', (declarative) => {
+    const { tab, row } = fixture(declarative);
     expect(tab.containerEl.querySelector('.setting-item-name')?.textContent).toBe('Editing theme');
     const sections = [...tab.containerEl.querySelectorAll<HTMLElement>('.motto-settings-level-2')];
     expect(sections.map((section) => section.querySelector('[role="heading"]')?.textContent))
-      .toEqual(['General', 'Code blocks', 'Command blocks']);
-    expect(sections[0]?.contains(row('Language include list'))).toBe(true);
-    for (const name of ['Header display', 'Icon size', 'Header background', 'Bold title', 'Line numbers']) {
-      expect(sections[1]?.contains(row(name))).toBe(true);
-    }
-    for (const name of ['Command blocks', 'Command languages', 'Output languages', 'Output toggle icon', 'Tap my hip-po!']) {
-      expect(sections[2]?.contains(row(name))).toBe(true);
-    }
+      .toEqual(['General', 'Code blocks', 'Command blocks', 'Session of Command Blocks', 'Terminal output paste']);
+    const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-motto-setting]')]
+      .map((element) => element.dataset.mottoSetting);
+    expect(sections.map(names)).toEqual([
+      ['Language include list', 'Language exclude list'],
+      [
+        'Header display', 'Header background', 'Show header copy button', 'Show icon', 'Icon size',
+        'Show language label', 'Language label style', 'Bold title', 'Italic title', 'Title font size',
+        'Override title color', 'Line numbers', 'Default fold state', 'Partial preview lines',
+      ],
+      [
+        'Command blocks', 'Command languages', 'Color inline prompts', 'Command spacing',
+        'Output languages', 'Output background', 'Output background amount', 'Output toggle icon',
+        'Reverse output toggle icons', 'Override output toggle color', 'Tap my hip-po!',
+      ],
+      ['Session menu display', 'Session label', 'Session menu background color', 'Session menu stroke color', 'Session output toggle icon'],
+      ['Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes'],
+    ]);
+    const commandGroups = [...sections[2]!.querySelectorAll('.motto-settings-level-3')];
+    expect(commandGroups.map((group) => group.querySelector('[role="heading"]')?.textContent)).toEqual(['Output']);
+    expect(commandGroups[0]?.contains(row('Tap my hip-po!'))).toBe(true);
     expect(row('Show icon').nextElementSibling?.contains(row('Icon size'))).toBe(true);
     expect(row('Show language label').nextElementSibling?.contains(row('Language label style'))).toBe(true);
   });
@@ -406,11 +423,11 @@ describe('settings tab', () => {
     const marked = () => [...tab.containerEl.querySelectorAll('.setting-item-name .motto-theme-setting-icon')]
       .map((marker) => marker.closest<HTMLElement>('[data-motto-setting]')?.dataset.mottoSetting);
     expect(marked()).toEqual([
-      'Icon size', 'Language label style', 'Header background', 'Custom background color',
+      'Header background', 'Custom background color', 'Icon size', 'Language label style',
       'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color', 'Color inline prompts',
-      'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
       'Output background', 'Output background amount',
       'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color',
+      'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
     ]);
     expect(row('Icon size').querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Light');
     change('Editing theme', 'dark');

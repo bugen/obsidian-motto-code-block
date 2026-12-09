@@ -66,8 +66,8 @@ export class MottoSettingsTab extends PluginSettingTab {
         type: 'group', heading: 'Code blocks', cls: 'motto-settings-section motto-settings-level-2',
         items: [
           this.customSettings('Header', [
-            'Header display', 'Show header copy button', 'Show icon', 'Icon size', 'Show language label',
-            'Language label style', 'Header background', 'Custom background color', 'Title',
+            'Header display', 'Header background', 'Custom background color', 'Show header copy button',
+            'Show icon', 'Icon size', 'Show language label', 'Language label style', 'Title',
             'Bold title', 'Italic title', 'Title font size', 'Override title color', 'Custom title color',
           ], (parent) => this.addHeader(parent)),
           this.customSettings('Body', ['Line numbers'], (parent) => this.addBody(parent)),
@@ -78,16 +78,25 @@ export class MottoSettingsTab extends PluginSettingTab {
       {
         type: 'group', heading: 'Command blocks', cls: 'motto-settings-section motto-settings-level-2',
         items: [
-          this.customSettings('Command blocks', [
-            'Command languages', 'Color inline prompts', 'Command spacing', 'Session menu display', 'Session label',
-            'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
-            'Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes',
-          ], (parent) => this.addCommands(parent)),
+          this.customSettings('Command blocks', ['Command languages', 'Color inline prompts', 'Command spacing'],
+            (parent) => this.addCommands(parent)),
           this.customSettings('Output', [
             'Output languages', 'Output background', 'Output background amount', 'Output background lightness', 'Custom output background color',
             'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color', 'Tap my hip-po!',
           ], (parent) => this.addOutput(parent)),
         ],
+      },
+      {
+        type: 'group', heading: 'Session of Command Blocks', cls: 'motto-settings-section motto-settings-level-2',
+        items: [this.customSettings('Session of Command Blocks', [
+          'Session menu display', 'Session label', 'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
+        ], (parent) => this.addSessionSettings(parent))],
+      },
+      {
+        type: 'group', heading: 'Terminal output paste', cls: 'motto-settings-section motto-settings-level-2',
+        items: [this.customSettings('Terminal output paste', [
+          'Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes',
+        ], (parent) => this.addTerminalPasteSettings(parent))],
       },
     ];
   }
@@ -154,6 +163,8 @@ export class MottoSettingsTab extends PluginSettingTab {
     const commands = this.section(this.containerEl, 'Command blocks', 2);
     this.addCommands(commands);
     this.addOutput(commands);
+    this.addSessionSettings(this.section(this.containerEl, 'Session of Command Blocks', 2));
+    this.addTerminalPasteSettings(this.section(this.containerEl, 'Terminal output paste', 2));
     this.updateControlStates();
   }
 
@@ -170,8 +181,9 @@ export class MottoSettingsTab extends PluginSettingTab {
     const header = this.section(parent, 'Header', 3);
     const noHeader = () => this.motto.settings.headerDisplay === 'none';
     this.addChoice(header, 'headerDisplay', 'Header display',
-      'Default: show only for supported parameters, such as title, user, host or fold. Command flags and unknown options do not count. Always: show for every block. None: hide.',
+      'Controls headers on code blocks, including individual Command Blocks, but not session headers. Default: show only for supported parameters, such as title, user, host or fold. Command flags and unknown options do not count. Always: show for every block. None: hide.',
       HEADER_DISPLAY_MODES, { default: 'Default', always: 'Always', none: 'None' });
+    this.addThemeGroup(header, (parent, mode, refresh) => this.addBackground(parent, mode, refresh));
     this.addToggle(header, 'showHeaderCopyButton', 'Show header copy button',
       'Display a copy button in code block headers. Does not affect body, command or output copy buttons.', noHeader);
     this.addToggle(header, 'showIcon', 'Show icon',
@@ -179,7 +191,6 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addThemeGroup(header, (parent, mode, refresh) => this.addIconSize(parent, mode, refresh));
     this.addToggle(header, 'showLanguage', 'Show language label', 'Display the code block language name.', noHeader);
     this.addThemeGroup(header, (parent, mode, refresh) => this.addLanguageLabel(parent, mode, refresh));
-    this.addThemeGroup(header, (parent, mode, refresh) => this.addBackground(parent, mode, refresh));
     const title = this.section(header, 'Title', 4);
     this.addThemeGroup(title, (parent, mode, refresh) => this.addTitle(parent, mode, refresh));
   }
@@ -210,17 +221,24 @@ export class MottoSettingsTab extends PluginSettingTab {
     this.addChoice(commands, 'commandSpacing', 'Command spacing',
       'Vertical spacing between commands in the same block. Small keeps the original spacing; Middle is the default. Continued lines are unchanged.',
       COMMAND_SPACING_MODES, { small: 'Small', middle: 'Middle', large: 'Large' }, noCommands);
-    this.addChoice(commands, 'sessionMenuDisplay', 'Session menu display',
+  }
+
+  private addSessionSettings(parent: HTMLElement): void {
+    const noCommands = () => !this.motto.settings.commandBlocks;
+    this.addChoice(parent, 'sessionMenuDisplay', 'Session menu display',
       'Compact: use the right margin when there is room, or the top right otherwise. Above block: always use the top right. Header: always show a session header with quick actions.',
       SESSION_MENU_DISPLAYS, { compact: 'Compact', above: 'Above block', header: 'Header' }, noCommands);
-    this.addSessionLabel(commands, noCommands);
-    this.addThemeGroup(commands, (parent, mode, refresh) => this.addSessionMenuColors(parent, mode, refresh));
-    this.addThemeGroup(commands, (parent, mode, refresh) => this.addSessionOutputToggleIcon(parent, mode, refresh));
-    this.addTerminalPatterns(commands, 'terminalPromptPatterns', 'prompt',
+    this.addSessionLabel(parent, noCommands);
+    this.addThemeGroup(parent, (group, mode, refresh) => this.addSessionMenuColors(group, mode, refresh));
+    this.addThemeGroup(parent, (group, mode, refresh) => this.addSessionOutputToggleIcon(group, mode, refresh));
+  }
+
+  private addTerminalPasteSettings(parent: HTMLElement): void {
+    this.addTerminalPatterns(parent, 'terminalPromptPatterns', 'prompt',
       'Used to detect pasted prompts and extract fields from saved prompts. Enter a JavaScript regular expression without / delimiters. Match through the final $, #, % or >, excluding following whitespace. Use named groups user, host, and cwd to extract fields. Custom patterns are tried before presets.');
-    this.addTerminalPatterns(commands, 'terminalContinuationPatterns', 'continuation',
+    this.addTerminalPatterns(parent, 'terminalContinuationPatterns', 'continuation',
       'Used for terminal paste and for displaying and copying multiline commands. Enter a JavaScript regular expression without / delimiters. Match only the prefix to remove, including its separator. Custom patterns apply to all shells and are tried before presets. Prompt-width indentation is recognized separately.');
-    this.addIgnoredTerminalCommandSuffixes(commands);
+    this.addIgnoredTerminalCommandSuffixes(parent);
   }
 
   private addSessionLabel(parent: HTMLElement, disabled: () => boolean): void {
@@ -413,7 +431,7 @@ export class MottoSettingsTab extends PluginSettingTab {
       noCommands);
     this.addThemeGroup(output, (parent, mode, refresh) => this.addOutputBackground(parent, mode, refresh));
     this.addThemeGroup(output, (parent, mode, refresh) => this.addOutputToggleAppearance(parent, mode, refresh));
-    this.addToggle(output, 'tapMyHippo', 'Tap my hip-po!', 'Let hippos speak.');
+    this.addToggle(output, 'tapMyHippo', 'Tap my hip-po!', 'Enable speech for Hippo output toggle icons and standalone Hippo blocks.');
   }
 
   private addThemeSelector(parent = this.containerEl): void {

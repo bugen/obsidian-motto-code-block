@@ -31,7 +31,7 @@ In Obsidian, run **Paste Shell terminal output (strip ANSI)**. To try **Paste Sh
 
 Use Bash as a baseline for automatic detection. For a zsh prompt that matches the built-in pattern, run `PROMPT='%n@%m %~ %% '` before recording. For Fish, check that its stock `user@host ~/work >` prompt is recognized after changing directories and that Git and exit status decorations are not included in the extracted working directory. Fish prompts still generate `sh` fences.
 
-For a custom prompt such as `[demo@host ~/work]$`, add `^\[(?<user>[\w.-]+)@(?<host>[\w.-]+) (?<cwd>[^\]]+)\]\$(?=[ \t]|$)` under **Terminal prompt patterns**. Paste a transcript and check that Markdown contains `prompt:"[demo@host ~/work]$ "` without separate `user`, `host`, or `cwd` options. Use `prompt-display:inline` to check the field colors, then convert the command to output in the boundary editor and verify the original separator is restored.
+For a custom prompt such as `[demo@host ~/work]$`, open the **Terminal output paste** settings section and add `^\[(?<user>[\w.-]+)@(?<host>[\w.-]+) (?<cwd>[^\]]+)\]\$(?=[ \t]|$)` under **Terminal prompt patterns**. Paste a transcript and check that Markdown contains `prompt:"[demo@host ~/work]$ "` without separate `user`, `host`, or `cwd` options. Use `prompt-display:inline` to check the field colors, then convert the command to output in the boundary editor and verify the original separator is restored.
 
 In Fish, run `for x in (seq 5); sleep 1; echo $x; end`, press Ctrl+C after two lines of output, and then run `figlet Motto`. Some captures put `^C¶` and the next prompt on the same line. The interrupted command and its output (including `^C`) should be pasted separately from `figlet Motto` and its output.
 
