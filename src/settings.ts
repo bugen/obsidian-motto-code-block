@@ -9,9 +9,13 @@ export const HEADER_DISPLAY_MODES = ['default', 'always', 'none'] as const;
 export const LINE_NUMBER_MODES = ['default', 'always', 'none'] as const;
 export const FOLD_STATES = ['expanded', 'folded', 'partial'] as const;
 export const OUTPUT_TOGGLE_ICONS = ['eye', 'monitor', 'expand', 'book', 'chevron', 'hippo'] as const;
+export const SESSION_OUTPUT_TOGGLE_ICONS = [...OUTPUT_TOGGLE_ICONS, 'none'] as const;
 export const COMMAND_SPACING_MODES = ['small', 'middle', 'large'] as const;
 export const SESSION_MENU_DISPLAYS = ['compact', 'above', 'header'] as const;
 export const SESSION_MENU_COLOR_FIELDS = ['background', 'stroke'] as const;
+export const SESSION_HEADER_CONTEXTS = ['icons', 'prompt'] as const;
+export const SESSION_HEADER_BACKGROUNDS = ['panel', 'note', 'code', 'note-accent', 'code-accent', 'custom'] as const;
+export const SESSION_HEADER_TEXT_COLOR_MODES = ['fixed', 'automatic', 'monotone'] as const;
 
 const SESSION_MENU_COLOR_CSS = new Map([
   ['accent', 'var(--interactive-accent)'], ['info', 'var(--color-blue)'], ['error', 'var(--text-error)'],
@@ -26,6 +30,7 @@ export type HeaderDisplayMode = typeof HEADER_DISPLAY_MODES[number];
 export type LineNumberMode = typeof LINE_NUMBER_MODES[number];
 export type FoldState = typeof FOLD_STATES[number];
 export type OutputToggleIcon = typeof OUTPUT_TOGGLE_ICONS[number];
+export type SessionOutputToggleIcon = typeof SESSION_OUTPUT_TOGGLE_ICONS[number];
 export type CommandSpacing = typeof COMMAND_SPACING_MODES[number];
 export type SessionMenuDisplay = typeof SESSION_MENU_DISPLAYS[number];
 type SessionMenuColors = Record<typeof SESSION_MENU_COLOR_FIELDS[number], string>;
@@ -60,6 +65,34 @@ export interface HeaderStyleSettings {
   languageLabel: typeof LANGUAGE_LABEL_STYLES[number];
 }
 
+export interface SessionHeaderStyleSettings {
+  iconColor: string;
+  background: typeof SESSION_HEADER_BACKGROUNDS[number];
+  backgroundColor: string;
+  textColorMode: typeof SESSION_HEADER_TEXT_COLOR_MODES[number];
+  textColor: string;
+  titleBold: boolean;
+  titleItalic: boolean;
+  titleFontSize: number;
+  highlight: boolean;
+}
+
+export interface SessionHeaderSettings extends Record<ColorMode, SessionHeaderStyleSettings> {
+  context: typeof SESSION_HEADER_CONTEXTS[number];
+  moveMetadata: boolean;
+}
+
+export function sessionHeaderBackgroundCss({ background, backgroundColor }: SessionHeaderStyleSettings): string {
+  switch (background) {
+    case 'panel': return 'var(--background-secondary)';
+    case 'note': return 'var(--background-primary)';
+    case 'code': return 'var(--code-background)';
+    case 'note-accent': return 'color-mix(in srgb, var(--background-primary), var(--interactive-accent) 9%)';
+    case 'code-accent': return 'color-mix(in srgb, var(--code-background), var(--interactive-accent) 9%)';
+    case 'custom': return backgroundColor;
+  }
+}
+
 export interface MottoSettings {
   languageIncludeList: string[];
   languageExcludeList: string[];
@@ -75,7 +108,8 @@ export interface MottoSettings {
   sessionMenuDisplay: SessionMenuDisplay;
   sessionLabel: string;
   sessionMenuColors: Record<ColorMode, SessionMenuColors>;
-  sessionOutputToggleIcons: Record<ColorMode, OutputToggleIcon>;
+  sessionOutputToggleIcons: Record<ColorMode, SessionOutputToggleIcon>;
+  sessionHeader: SessionHeaderSettings;
   tapMyHippo: boolean;
   showIcon: boolean;
   showLanguage: boolean;
@@ -100,6 +134,11 @@ const DEFAULT_HEADER_STYLE: Readonly<HeaderStyleSettings> = {
   languageLabel: 'default',
 };
 
+const DEFAULT_SESSION_HEADER_STYLE: Readonly<SessionHeaderStyleSettings> = {
+  iconColor: '', background: 'panel', backgroundColor: '#eeeeee', textColorMode: 'automatic', textColor: '#222222',
+  titleBold: true, titleItalic: false, titleFontSize: 15, highlight: true,
+};
+
 export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   languageIncludeList: normalizeLanguageList([
     ...Object.entries(languages).flatMap(([id, definition]) => [id, ...definition.aliases]),
@@ -118,7 +157,11 @@ export const DEFAULT_SETTINGS: Readonly<MottoSettings> = {
   sessionMenuDisplay: 'compact',
   sessionLabel: 'Session',
   sessionMenuColors: { light: { background: '', stroke: '' }, dark: { background: '', stroke: '' } },
-  sessionOutputToggleIcons: { light: 'eye', dark: 'eye' },
+  sessionOutputToggleIcons: { light: 'expand', dark: 'expand' },
+  sessionHeader: {
+    light: { ...DEFAULT_SESSION_HEADER_STYLE }, dark: { ...DEFAULT_SESSION_HEADER_STYLE },
+    context: 'icons', moveMetadata: true,
+  },
   tapMyHippo: false,
   showIcon: true,
   showLanguage: true,
@@ -325,6 +368,47 @@ function parseSessionMenuColors(data: unknown, mode: ColorMode): SessionMenuColo
   return colors;
 }
 
+function parseSessionHeaderStyle(data: unknown, path: string): SessionHeaderStyleSettings {
+  const style = { ...DEFAULT_SESSION_HEADER_STYLE };
+  if (!isRecord(data)) {
+    console.warn(`[Motto Code Block] Invalid setting "${path}"; using defaults.`);
+    return style;
+  }
+  for (const key of Object.keys(style) as (keyof SessionHeaderStyleSettings)[]) {
+    if (!(key in data)) continue;
+    const value = data[key];
+    switch (key) {
+      case 'iconColor':
+        if (value === '' || isHexColor(value)) { style[key] = value; continue; }
+        break;
+      case 'background':
+        if (isChoice(value, SESSION_HEADER_BACKGROUNDS)) { style[key] = value; continue; }
+        break;
+      case 'backgroundColor':
+        if (isHexColor(value)) { style[key] = value; continue; }
+        if (value === '') continue;
+        break;
+      case 'textColorMode':
+        if (isChoice(value, SESSION_HEADER_TEXT_COLOR_MODES)) { style[key] = value; continue; }
+        break;
+      case 'textColor':
+        if (isHexColor(value)) { style[key] = value; continue; }
+        break;
+      case 'titleBold':
+      case 'titleItalic':
+      case 'highlight':
+        if (typeof value === 'boolean') { style[key] = value; continue; }
+        break;
+      case 'titleFontSize':
+        if (isPositiveInteger(value)) { style[key] = value; continue; }
+        break;
+    }
+    console.warn(`[Motto Code Block] Invalid setting "${path}.${key}"; using its default.`);
+  }
+  if (!('background' in data) && isHexColor(data.backgroundColor)) style.background = 'custom';
+  return style;
+}
+
 export function parseSettings(data: unknown): MottoSettings {
   const settings: MottoSettings = {
     ...DEFAULT_SETTINGS,
@@ -340,6 +424,11 @@ export function parseSettings(data: unknown): MottoSettings {
       dark: { ...DEFAULT_SETTINGS.sessionMenuColors.dark },
     },
     sessionOutputToggleIcons: { ...DEFAULT_SETTINGS.sessionOutputToggleIcons },
+    sessionHeader: {
+      ...DEFAULT_SETTINGS.sessionHeader,
+      light: { ...DEFAULT_SESSION_HEADER_STYLE },
+      dark: { ...DEFAULT_SESSION_HEADER_STYLE },
+    },
     headerStyles: {
       light: { ...DEFAULT_SETTINGS.headerStyles.light },
       dark: { ...DEFAULT_SETTINGS.headerStyles.dark },
@@ -423,10 +512,33 @@ export function parseSettings(data: unknown): MottoSettings {
       for (const mode of COLOR_MODES) {
         if (!(mode in icons)) continue;
         const icon = icons[mode];
-        if (isChoice(icon, OUTPUT_TOGGLE_ICONS)) settings.sessionOutputToggleIcons[mode] = icon;
+        if (isChoice(icon, SESSION_OUTPUT_TOGGLE_ICONS)) settings.sessionOutputToggleIcons[mode] = icon;
         else console.warn(`[Motto Code Block] Invalid setting "sessionOutputToggleIcons.${mode}"; using its default.`);
       }
     } else console.warn('[Motto Code Block] Invalid setting "sessionOutputToggleIcons"; using defaults.');
+  }
+  if ('sessionHeader' in data) {
+    const saved = data.sessionHeader;
+    if (isRecord(saved)) {
+      const header = settings.sessionHeader;
+      if ('light' in saved || 'dark' in saved) {
+        for (const mode of COLOR_MODES) {
+          if (mode in saved) header[mode] = parseSessionHeaderStyle(saved[mode], `sessionHeader.${mode}`);
+        }
+      } else {
+        const legacy = parseSessionHeaderStyle(saved, 'sessionHeader');
+        header.light = legacy;
+        header.dark = { ...legacy };
+      }
+      if ('context' in saved) {
+        if (isChoice(saved.context, SESSION_HEADER_CONTEXTS)) header.context = saved.context;
+        else console.warn('[Motto Code Block] Invalid setting "sessionHeader.context"; using its default.');
+      }
+      if ('moveMetadata' in saved) {
+        if (typeof saved.moveMetadata === 'boolean') header.moveMetadata = saved.moveMetadata;
+        else console.warn('[Motto Code Block] Invalid setting "sessionHeader.moveMetadata"; using its default.');
+      }
+    } else console.warn('[Motto Code Block] Invalid setting "sessionHeader"; using defaults.');
   }
   if ('headerDisplay' in data) {
     if (isChoice(data.headerDisplay, HEADER_DISPLAY_MODES)) settings.headerDisplay = data.headerDisplay;

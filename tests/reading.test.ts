@@ -61,6 +61,202 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('authored session headers in Reading view', () => {
+  const source = [
+    '> [!Info] Working tree', '> Inspect the repository.', '>',
+    '> - User: alex', '> - Host: localhost', '> - Directory: `/project`',
+    '> - Timestamp: 2026-12-22 13:10:46', '> - Tag: shell, git', '> - Branch: main',
+    '> - Warning: Keep local changes', '```sh cmd', 'pwd', '```', '```plaintext expand', '/project', '```',
+    '```sh cmd', 'git status', '```',
+  ].join('\n');
+
+  it('replaces its source callout and folds late-mounted commands without altering paired output state', async () => {
+    const { renderer, context, children } = fixture(source);
+    const callout = document.createElement('div');
+    callout.className = 'callout';
+    callout.dataset.callout = 'info';
+    const nested = callout.createDiv({ cls: 'callout', attr: { 'data-callout': 'info' } });
+    document.body.append(callout);
+    await renderer.process(callout, context);
+    expect(callout.classList.contains('motto-session-source-hidden')).toBe(false);
+    const first = block('pwd', 'sh');
+    const output = block('/project', 'plaintext');
+    const second = block('git status', 'sh');
+    await renderer.process(first.section, context);
+    await renderer.process(output.section, context);
+    const header = first.section.querySelector<HTMLElement>('.motto-session-note-header')!;
+    const command = first.section.querySelector('.motto-command-view')!;
+    expect(header.nextElementSibling).toBe(command);
+    expect(callout.classList.contains('motto-session-source-hidden')).toBe(true);
+    expect(nested.classList.contains('motto-session-source-hidden')).toBe(false);
+    expect(header.querySelector('.motto-session-note-title')?.textContent).toBe('Working tree');
+    expect(header.querySelector('.motto-session-note-annotations [data-icon="alert-triangle"]')).not.toBeNull();
+    const count = header.querySelector<HTMLButtonElement>('.motto-session-note-summary button')!;
+    expect(count.textContent).toBe('2 commands');
+    header.querySelector<HTMLElement>('.motto-session-note-field')!.click();
+    expect(count.getAttribute('aria-expanded')).toBe('true');
+    count.click();
+    expect(count.getAttribute('aria-expanded')).toBe('false');
+    expect(header.nextElementSibling).toBe(command);
+    expect(header.classList.contains('motto-session-note-ended')).toBe(true);
+    expect(output.section.querySelector('.motto-command-output.motto-session-piece-folded')).not.toBeNull();
+    await renderer.process(second.section, context);
+    expect(second.section.querySelector('.motto-command-view.motto-session-piece-folded')).not.toBeNull();
+    count.click();
+    expect(header.nextElementSibling).toBe(command);
+    expect(output.section.querySelector('.motto-command-output:not([hidden]):not(.motto-session-piece-folded)')).not.toBeNull();
+    expect(second.section.querySelector('.motto-command-view.motto-session-piece-last.motto-session-piece-highlight')).not.toBeNull();
+    children[2]!.unload();
+    expect(callout.classList.contains('motto-session-source-hidden')).toBe(false);
+  });
+
+  it('replaces its callout and folds a session containing one Command Block and its paired output', async () => {
+    const { renderer, context, updateSettings } = fixture(source.slice(0, source.lastIndexOf('\n```sh cmd')));
+    const callout = document.body.createDiv({ cls: 'callout', attr: { 'data-callout': 'info' } });
+    const command = block('pwd', 'sh');
+    const output = block('/project', 'plaintext');
+    await renderer.process(callout, context);
+    await renderer.process(command.section, context);
+    await renderer.process(output.section, context);
+    const header = command.section.querySelector('.motto-session-note-header');
+    const count = header!.querySelector<HTMLButtonElement>('button.motto-session-count')!;
+    expect(callout.classList.contains('motto-session-source-hidden')).toBe(true);
+    expect(count.textContent).toBe('1 command');
+    expect(output.section.querySelector('.motto-command-output.motto-session-piece-last:not([hidden])')).not.toBeNull();
+    count.click();
+    expect(count.getAttribute('aria-expanded')).toBe('false');
+    expect(command.section.querySelector('.motto-command-view.motto-session-piece-folded')).not.toBeNull();
+    expect(output.section.querySelector('.motto-command-output.motto-session-piece-folded')).not.toBeNull();
+    count.click();
+    expect(count.getAttribute('aria-expanded')).toBe('true');
+    expect(output.section.querySelector('.motto-command-output.motto-session-piece-last:not([hidden])')).not.toBeNull();
+    updateSettings(parseSettings({ sessionHeader: { light: { background: 'note' } } }));
+    expect(header?.getAttribute('style')).toContain('--motto-session-note-bg: var(--background-primary)');
+    expect(output.section.querySelector('.motto-session-piece-last')?.getAttribute('style'))
+      .toContain('--motto-session-note-bg: var(--background-primary)');
+  });
+
+  it('restyles the mounted header and frame on theme change without changing the session fold', async () => {
+    const settings = parseSettings({ sessionHeader: {
+      light: { background: 'code' },
+      dark: { background: 'custom', backgroundColor: '#334455', highlight: false },
+    } });
+    const { renderer, context } = fixture(source, settings);
+    const first = block('pwd', 'sh');
+    const second = block('git status', 'sh');
+    for (const { section } of [first, second]) await renderer.process(section, context);
+    const header = first.section.querySelector<HTMLElement>('.motto-session-note-header')!;
+    const command = second.section.querySelector<HTMLElement>('.motto-command-view')!;
+    const count = header.querySelector<HTMLButtonElement>('button.motto-session-count')!;
+    expect(command.classList.contains('motto-session-piece-highlight')).toBe(true);
+    count.click();
+
+    document.body.classList.add('theme-dark');
+    renderer.refreshSessionTheme();
+
+    expect(count.getAttribute('aria-expanded')).toBe('false');
+    expect(command.classList.contains('motto-session-piece-folded')).toBe(true);
+    expect(command.classList.contains('motto-session-piece-highlight')).toBe(false);
+    expect(header.classList.contains('motto-session-note-highlight')).toBe(false);
+    expect(header.style.getPropertyValue('--motto-session-note-bg')).toBe('#334455');
+  });
+
+  it.each([
+    ['Open all outputs', 'Close all outputs', true],
+    ['Close all outputs', 'Open all outputs', false],
+  ])('expands a folded session when the header shortcut %s is clicked', async (shortcut, menuAction, open) => {
+    const { renderer, context } = fixture(source);
+    const first = block('pwd', 'sh');
+    const output = block('/project', 'plaintext');
+    const second = block('git status', 'sh');
+    for (const { section } of [first, output, second]) await renderer.process(section, context);
+    const header = first.section.querySelector('.motto-session-note-header')!;
+    const count = header.querySelector<HTMLButtonElement>('button.motto-session-count')!;
+    count.click();
+    header.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+    Menu.active!.choose(menuAction);
+    expect(count.getAttribute('aria-expanded')).toBe('false');
+    expect(second.section.querySelector('.motto-command-view.motto-session-piece-folded')).not.toBeNull();
+
+    header.querySelector<HTMLButtonElement>(`.motto-session-shortcuts [aria-label="${shortcut}"]`)!.click();
+
+    expect(count.getAttribute('aria-expanded')).toBe('true');
+    expect(second.section.querySelector('.motto-command-view:not(.motto-session-piece-folded)')).not.toBeNull();
+    expect(output.section.querySelector('.motto-command-output:not([hidden]):not(.motto-session-piece-folded)') !== null)
+      .toBe(open);
+  });
+
+  it('leaves a separated Note visible even when the adjacent Note belongs to the same rendered section', async () => {
+    const text = `> [!Note] Background\n\n${source.replace('[!Info]', '[!Note]')}`;
+    const { renderer, context } = fixture(text);
+    const parent = document.body.createDiv();
+    const nativeCallout = (label: string) => {
+      const callout = parent.createDiv({ cls: 'callout', attr: { 'data-callout': 'note' } });
+      callout.createDiv({ cls: 'callout-title' }).createDiv({ cls: 'callout-title-inner', text: label });
+      return callout;
+    };
+    const ordinary = nativeCallout('Background');
+    const first = block('pwd', 'sh');
+    await renderer.process(ordinary, context);
+    await renderer.process(first.section, context);
+    expect(ordinary.classList.contains('motto-session-source-hidden')).toBe(false);
+    const attached = nativeCallout('Working tree');
+    await renderer.process(attached, context);
+    expect(attached.classList.contains('motto-session-source-hidden')).toBe(true);
+    expect(ordinary.classList.contains('motto-session-source-hidden')).toBe(false);
+  });
+
+  it('moves metadata at the pane threshold and leaves the title and header controls in place', async () => {
+    const { renderer, context, updateSettings } = fixture(source);
+    const first = block('pwd', 'sh');
+    await renderer.process(first.section, context);
+    const header = first.section.querySelector<HTMLDivElement>('.motto-session-note-header')!;
+    let width = 481;
+    vi.spyOn(header, 'clientWidth', 'get').mockImplementation(() => width);
+    const trigger = header.querySelector<HTMLButtonElement>('.motto-session-menu')!;
+    const details = header.querySelector<HTMLElement>('.motto-session-note-details')!;
+    const summary = header.querySelector('.motto-session-note-summary')!;
+    renderer.refresh();
+    expect(details.hidden).toBe(false);
+    trigger.click();
+    expect(Menu.active?.items.some((item) => item.isLabel)).toBe(false);
+    Menu.active?.hide();
+    width = 480;
+    renderer.refresh();
+    expect(details.hidden).toBe(true);
+    expect(header.querySelector('.motto-session-count')?.textContent).toBe('2 commands');
+    trigger.click();
+    const labels = Menu.active?.items.filter((item) => item.isLabel);
+    expect(labels?.map((item) => item.title)).toEqual([
+      '2026-12-22 13:10:46', 'alex', 'localhost', '/project', 'shell git', 'Branch: main',
+    ]);
+    expect(labels?.[1]?.label?.querySelector('.motto-session-context-user')?.textContent).toBe('alex');
+    expect(labels?.[2]?.label?.querySelector('.motto-session-context-host')?.textContent).toBe('localhost');
+    expect(labels?.[3]?.label?.querySelector('.motto-session-context-cwd')?.textContent).toBe('/project');
+    expect([...labels![4]!.label!.querySelectorAll('.motto-session-note-tag')].map((tag) => tag.textContent)).toEqual(['shell', 'git']);
+    expect(labels?.[5]?.label?.querySelector('.motto-session-menu-parameter-value')?.textContent).toBe('main');
+    expect(Menu.active?.items.some((item) => item.title === 'Open all outputs')).toBe(true);
+    Menu.active?.hide();
+    updateSettings(parseSettings({
+      sessionHeader: { context: 'prompt', moveMetadata: false, light: { highlight: false } },
+      sessionOutputToggleIcons: { light: 'none' },
+    }));
+    expect(details.hidden).toBe(false);
+    expect(details.querySelector('code')?.textContent).toBe('alex@localhost:/project');
+    expect([...details.querySelectorAll('code span')].map((span) => [span.className, span.textContent])).toEqual([
+      ['motto-session-context-user', 'alex'], ['motto-session-context-host', 'localhost'], ['motto-session-context-cwd', '/project'],
+    ]);
+    expect(summary.nextElementSibling).toBe(header.querySelector('.motto-session-note-title'));
+    expect(header.querySelector('.motto-session-menu')).toBe(trigger);
+    expect(header.querySelector('.motto-session-no-shortcuts-light')).not.toBeNull();
+    expect(header.classList.contains('motto-session-note-highlight')).toBe(false);
+    updateSettings(parseSettings({ sessionHeader: { context: 'prompt' } }));
+    trigger.click();
+    const prompt = Menu.active?.items.find((item) => item.title === 'alex@localhost:/project');
+    expect(prompt?.label?.querySelector('code .motto-session-context-host')?.textContent).toBe('localhost');
+  });
+});
+
 describe('reading mode headers', () => {
   it('mounts an empty Farm fence with clamped count and height and removes it on unload', async () => {
     const { renderer, context, children } = fixture('```hippo farm hippo_num=50 farm_height=900\n```');

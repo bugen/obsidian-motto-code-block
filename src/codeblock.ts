@@ -1,5 +1,6 @@
 import { parser } from '@lezer/markdown';
 import { solidHippoColor } from './hippo-colors';
+import { parseSessionHeader, type SessionHeader } from './session-header';
 import { DEFAULT_SETTINGS, isLanguageEnabled, type MottoSettings } from './settings';
 import { configuredPromptPatterns, isLiteralPrompt, literalPromptFields, promptMetadata, promptWithoutSeparator,
   type PromptFieldRange } from './terminal-prompt';
@@ -13,13 +14,14 @@ export interface TerminalContext {
   promptDisplay?: 'inline' | 'hide';
 }
 
-export type CommandSessionPosition = 'first' | 'middle' | 'last';
+export type CommandSessionPosition = 'single' | 'first' | 'middle' | 'last';
 
 export interface TerminalBlock extends TerminalContext {
   multi?: true;
   output?: CodeBlock;
   session?: CommandSessionPosition;
   sessionFrom?: number;
+  sessionHeader?: SessionHeader;
 }
 
 export interface HippoFarmOptions {
@@ -378,6 +380,7 @@ export function parseCodeBlocks(
   const pendingDiagnostics = new Map<number, string[]>();
   const adjacent = new Set<number>();
   const explicitCommands = new Set<number>();
+  const sessionHeaders = new Map<number, SessionHeader>();
   const isCommandLanguage = (language: string) => settings.commandBlocks &&
     settings.commandLanguages.includes(language) && !settings.languageExcludeList.includes(language);
   parser.parse(source.slice(base)).iterate({
@@ -395,6 +398,15 @@ export function parseCodeBlocks(
       const isExplicitCommand = terminal && info.explicitCommand;
       if (isExplicitCommand) {
         explicitCommands.add(starts[startLine]!);
+        let previous = node.prevSibling;
+        while (previous?.name === 'QuoteMark') previous = previous.prevSibling;
+        if (previous?.name === 'Blockquote' && lineAt(starts, base + previous.to - 1) === startLine - 1) {
+          const from = base + previous.from;
+          const line = lineAt(starts, from);
+          const quoteDepth = (source.slice(starts[line], from).match(/>/g)?.length ?? 0) + 1;
+          const header = parseSessionHeader(source.slice(from, base + previous.to), line, quoteDepth);
+          if (header) sessionHeaders.set(starts[startLine]!, header);
+        }
       }
       if (info.diagnostics.length > 0) pendingDiagnostics.set(startLine, info.diagnostics);
       blocks.push({
@@ -443,16 +455,24 @@ export function parseCodeBlocks(
     command.terminal.output = output;
     output.commandFrom = command.from;
   }
-  for (let index = 0; index + 1 < blocks.length; index++) {
-    const command = blocks[index]!;
-    if (!explicitCommands.has(command.from) || !command.terminal) continue;
-    const next = blocks[index + (command.terminal.output ? 2 : 1)];
+  for (const [index, command] of blocks.entries()) {
+    const terminal = command.terminal;
+    if (!terminal || !explicitCommands.has(command.from)) continue;
+    if (terminal.session === undefined) {
+      const header = sessionHeaders.get(command.from);
+      if (header) {
+        terminal.session = 'single';
+        terminal.sessionFrom = command.from;
+        terminal.sessionHeader = header;
+      }
+    }
+    const next = blocks[index + (terminal.output ? 2 : 1)];
     if (!next?.terminal || !explicitCommands.has(next.from) ||
-        !adjacent.has(command.terminal.output?.from ?? command.from)) continue;
-    command.terminal.session = command.terminal.session === 'last' ? 'middle' : 'first';
-    command.terminal.sessionFrom ??= command.from;
+        !adjacent.has(terminal.output?.from ?? command.from)) continue;
+    terminal.session = terminal.session === 'last' ? 'middle' : 'first';
+    terminal.sessionFrom ??= command.from;
     next.terminal.session = 'last';
-    next.terminal.sessionFrom = command.terminal.sessionFrom;
+    next.terminal.sessionFrom = terminal.sessionFrom;
   }
   const diagnostics = blocks.flatMap((block) =>
     isCodeBlockEnabled(block, settings)

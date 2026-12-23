@@ -4,6 +4,7 @@ import { appendOutputToggleIcon } from './command-render';
 import { createEl, createFragment } from './dom';
 import type { CodeBlock } from './codeblock';
 import { createTerminalIcon } from './render';
+import { SessionHeaderView, type SessionHeaderPresentation } from './session-header-view';
 import { COLOR_MODES, SESSION_MENU_COLOR_FIELDS, sessionMenuColorCss, type MottoSettings, type SessionMenuDisplay } from './settings';
 
 export type SessionOutputAction = 'open-outputs' | 'close-outputs' | 'reset-outputs';
@@ -26,12 +27,13 @@ export function forcesPromptHeader(block: CodeBlock, mode?: SessionPromptMode): 
 export interface SessionMenuActions {
   hasOutputs: boolean;
   hasCommands: boolean;
-  changeOutputs(action: SessionOutputAction): void;
+  changeOutputs(action: SessionOutputAction, options?: { expandSession: boolean }): void;
   changeWrap(wrap: boolean): void;
   changePrompt(mode: SessionPromptMode): void;
   writePrompt?(mode: SessionPromptMode): void;
   editBoundaries?(): void;
   copyCommands(): void;
+  toggleFold?(): void;
 }
 
 export interface SessionMenuPresentation {
@@ -41,6 +43,7 @@ export interface SessionMenuPresentation {
   hasOutputs: boolean;
   colors: MottoSettings['sessionMenuColors'];
   outputToggleIcons: MottoSettings['sessionOutputToggleIcons'];
+  header?: SessionHeaderPresentation;
 }
 
 const outputs = [
@@ -71,6 +74,7 @@ export class SessionMenu {
   private parent: HTMLElement | null = null;
   private bounds: HTMLElement[] = [];
   private menu: Menu | undefined;
+  private noteHeader?: SessionHeaderView;
   private readonly triggerPressesWhileOpen = new WeakSet<PointerEvent>();
 
   constructor(
@@ -103,7 +107,7 @@ export class SessionMenu {
       this.outputButtons.set(action, button);
       button.addEventListener('click', (event) => {
         event.stopPropagation();
-        this.actions()?.changeOutputs(action);
+        this.actions()?.changeOutputs(action, { expandSession: true });
       });
     }
     this.trigger = this.createMenuTrigger(controls);
@@ -111,7 +115,7 @@ export class SessionMenu {
     this.update(presentation);
   }
 
-  update({ display, label, commandCount, hasOutputs, colors, outputToggleIcons }: SessionMenuPresentation): void {
+  update({ display, label, commandCount, hasOutputs, colors, outputToggleIcons, header }: SessionMenuPresentation): void {
     if (this.element.dataset.display !== display) this.menu?.hide();
     this.element.dataset.display = display;
     this.terminalIcon.hidden = display !== 'header';
@@ -129,10 +133,27 @@ export class SessionMenu {
       button.disabled = !hasOutputs;
       if (this.outputToggleIcons !== outputToggleIcons) {
         button.replaceChildren();
-        for (const mode of COLOR_MODES) appendOutputToggleIcon(button, mode, outputToggleIcons[mode], action === 'close-outputs');
+        for (const mode of COLOR_MODES) {
+          const icon = outputToggleIcons[mode];
+          this.shortcuts.classList.toggle(`motto-session-no-shortcuts-${mode}`, icon === 'none');
+          if (icon !== 'none') appendOutputToggleIcon(button, mode, icon, action === 'close-outputs');
+        }
       }
     }
     this.outputToggleIcons = outputToggleIcons;
+    if (header) {
+      if (!this.noteHeader) {
+        this.element.prepend(this.controls);
+        this.noteHeader = new SessionHeaderView(this.element, createTerminalIcon(this.element.ownerDocument),
+          () => this.actions()?.toggleFold?.());
+      }
+      this.noteHeader.update(header, countLabel);
+    } else if (this.noteHeader) {
+      this.noteHeader.destroy();
+      delete this.noteHeader;
+      this.element.append(this.controls);
+      this.menu?.hide();
+    }
   }
 
   private actions(): SessionMenuActions | undefined {
@@ -208,12 +229,18 @@ export class SessionMenu {
       }
     }
     this.placeButton();
+    this.refreshContrast();
+  }
+
+  refreshContrast(): void {
+    this.noteHeader?.refreshContrast();
   }
 
   private placeButton(): void {
     const { element } = this;
     const win = element.ownerDocument.defaultView;
     if (!win) return;
+    if (this.noteHeader?.updateWidth()) this.menu?.hide();
     const wasSide = element.classList.contains('motto-session-menu-side');
     let side = false;
     const scroller = this.editorGutter?.scrollDOM;
@@ -270,6 +297,7 @@ export class SessionMenu {
   private show(actions: SessionMenuActions): void {
     const button = this.trigger;
     const menu = this.menu = new Menu().setUseNativeMenu(false);
+    this.noteHeader?.addMenuMetadata(menu);
     const run = (action: () => void) => () => {
       action();
       if (button.isConnected) button.focus({ preventScroll: true });
@@ -353,6 +381,7 @@ export class SessionMenu {
 
   destroy(): void {
     this.menu?.hide();
+    this.noteHeader?.destroy();
     this.resize.disconnect();
     this.controls.remove();
     this.element.remove();

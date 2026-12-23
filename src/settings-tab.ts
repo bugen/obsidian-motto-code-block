@@ -3,14 +3,16 @@ import {
   type App, type ExtraButtonComponent, type SettingDefinitionItem, type SettingDefinitionRender,
 } from 'obsidian';
 import type MottoCodeBlockPlugin from './main';
-import { createEl } from './dom';
+import { colorMode, createEl } from './dom';
 import { compilePromptPatterns, type TerminalPromptPattern } from './terminal-prompt';
 import {
   COLOR_MODES, COMMAND_SPACING_MODES, DEFAULT_SETTINGS, FOLD_STATES, HEADER_BACKGROUNDS, HEADER_DISPLAY_MODES,
   ICON_SIZES, LANGUAGE_LABEL_STYLES, LINE_NUMBER_MODES, MAX_OUTPUT_BACKGROUND_AMOUNT, MAX_OUTPUT_BACKGROUND_LIGHTNESS,
   OUTPUT_BACKGROUNDS, OUTPUT_TOGGLE_ICONS, SESSION_MENU_COLOR_KEYWORDS, SESSION_MENU_DISPLAYS,
+  SESSION_HEADER_BACKGROUNDS, SESSION_HEADER_CONTEXTS, SESSION_HEADER_TEXT_COLOR_MODES, SESSION_OUTPUT_TOGGLE_ICONS,
   isChoice, isPositiveInteger, isTintedOutputBackground, normalizeLanguageList,
   type ColorMode, type HeaderStyleSettings, type MottoSettings, type OutputBackgroundSettings, type OutputToggleIcon, type OutputToggleStyleSettings,
+  type SessionHeaderStyleSettings, type SessionOutputToggleIcon,
 } from './settings';
 
 type ChoiceKey = 'headerDisplay' | 'lineNumbers' | 'defaultFoldState' | 'commandSpacing' | 'sessionMenuDisplay';
@@ -19,6 +21,12 @@ type ThemeRenderer = (parent: HTMLElement, mode: ColorMode, refresh: () => void)
 const OUTPUT_TOGGLE_ICON_OPTIONS: Record<OutputToggleIcon, string> = {
   eye: 'Eye', monitor: 'Monitor', expand: 'Expand / collapse', book: 'Book', chevron: 'Up / down chevrons', hippo: 'Hippo',
 };
+const SESSION_HEADER_SETTING_NAMES = [
+  'Session header icon color', 'Session header background color', 'Custom session header background color',
+  'Session header text color', 'Monotone session header text color',
+  'Bold session title', 'Italic session title', 'Session title font size', 'User, host, and directory display',
+  'Show session border', 'Move metadata to the menu in narrow panes',
+];
 
 const SESSION_MENU_COLOR_OPTIONS = {
   default: 'Default',
@@ -50,7 +58,7 @@ export class MottoSettingsTab extends PluginSettingTab {
   override display(): void {
     this.declarative = false;
     this.opening = false;
-    this.colorMode = this.containerEl.ownerDocument.body.classList.contains('theme-dark') ? 'dark' : 'light';
+    this.colorMode = colorMode(this.containerEl.ownerDocument);
     this.render();
   }
 
@@ -90,6 +98,7 @@ export class MottoSettingsTab extends PluginSettingTab {
         type: 'group', heading: 'Session of Command Blocks', cls: 'motto-settings-section motto-settings-level-2',
         items: [this.customSettings('Session of Command Blocks', [
           'Session menu display', 'Session label', 'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
+          ...SESSION_HEADER_SETTING_NAMES,
         ], (parent) => this.addSessionSettings(parent))],
       },
       {
@@ -117,7 +126,7 @@ export class MottoSettingsTab extends PluginSettingTab {
       render: (setting) => {
         this.declarative = true;
         if (this.opening) {
-          this.colorMode = this.containerEl.ownerDocument.body.classList.contains('theme-dark') ? 'dark' : 'light';
+          this.colorMode = colorMode(this.containerEl.ownerDocument);
           this.opening = false;
         }
         const host = setting.settingEl;
@@ -226,11 +235,118 @@ export class MottoSettingsTab extends PluginSettingTab {
   private addSessionSettings(parent: HTMLElement): void {
     const noCommands = () => !this.motto.settings.commandBlocks;
     this.addChoice(parent, 'sessionMenuDisplay', 'Session menu display',
-      'Compact: use the right margin when there is room, or the top right otherwise. Above block: always use the top right. Header: always show a session header with quick actions.',
+      'For sessions without an authored header in Reading view and for all sessions in Live Preview. Compact uses the right margin when there is room. Above block keeps the menu above the first block. Header adds a label and quick actions.',
       SESSION_MENU_DISPLAYS, { compact: 'Compact', above: 'Above block', header: 'Header' }, noCommands);
     this.addSessionLabel(parent, noCommands);
     this.addThemeGroup(parent, (group, mode, refresh) => this.addSessionMenuColors(group, mode, refresh));
     this.addThemeGroup(parent, (group, mode, refresh) => this.addSessionOutputToggleIcon(group, mode, refresh));
+    this.addThemeGroup(parent, (group, mode) => this.addSessionHeaderStyles(group, mode, noCommands));
+    const update = (patch: Partial<Pick<MottoSettings['sessionHeader'], 'context' | 'moveMetadata'>>, afterSave?: () => void) =>
+      this.save((settings) => ({ ...settings, sessionHeader: { ...settings.sessionHeader, ...patch } }), afterSave);
+    const current = () => this.motto.settings.sessionHeader;
+    const defaults = DEFAULT_SETTINGS.sessionHeader;
+    const connection = 'User, host, and directory display';
+    const connectionSetting = this.createSetting(parent, connection, noCommands)
+      .setDesc('Show the user, host, and directory as separate items with icons or together in terminal prompt style, like user@host:/path.');
+    connectionSetting.addDropdown((dropdown) => {
+      dropdown.selectEl.setAttribute('aria-label', connection);
+      dropdown.addOptions({ icons: 'Icons', prompt: 'Prompt' }).setValue(current().context).onChange((value) => {
+        if (!isChoice(value, SESSION_HEADER_CONTEXTS)) return this.invalidChoice();
+        return update({ context: value });
+      });
+      connectionSetting.addExtraButton(this.resetButton(() => update({ context: defaults.context },
+        () => { dropdown.setValue(current().context); }), () => current().context !== defaults.context));
+    });
+    const metadata = this.createSetting(parent, 'Move metadata to the menu in narrow panes', noCommands)
+      .setDesc('Keep the title and command count visible; move the timestamp, connection details, tags, and custom parameters.');
+    metadata.addToggle((toggle) => {
+      toggle.setValue(current().moveMetadata).onChange((value) => update({ moveMetadata: value }));
+      metadata.addExtraButton(this.resetButton(() => update({ moveMetadata: defaults.moveMetadata },
+        () => { toggle.setValue(current().moveMetadata); }), () => current().moveMetadata !== defaults.moveMetadata));
+    });
+  }
+
+  private addSessionHeaderStyles(parent: HTMLElement, mode: ColorMode, disabled: () => boolean): void {
+    const current = () => this.motto.settings.sessionHeader[mode];
+    const defaults = DEFAULT_SETTINGS.sessionHeader[mode];
+    const update = (patch: Partial<SessionHeaderStyleSettings>, afterSave?: () => void) => this.save((settings) => ({
+      ...settings, sessionHeader: { ...settings.sessionHeader, [mode]: { ...settings.sessionHeader[mode], ...patch } },
+    }), afterSave);
+    const choice = <K extends 'background' | 'textColorMode'>(
+      key: K, name: string, values: readonly SessionHeaderStyleSettings[K][], options: Record<SessionHeaderStyleSettings[K], string>,
+      color: { key: 'backgroundColor' | 'textColor'; when: SessionHeaderStyleSettings[K]; label: string },
+    ) => {
+      const setting = this.createSetting(parent, name, disabled, mode);
+      let pickerInput: HTMLInputElement | null = null;
+      const refreshPicker = () => {
+        if (pickerInput) pickerInput.hidden = current()[key] !== color.when;
+      };
+      setting.addDropdown((dropdown) => {
+        dropdown.selectEl.setAttribute('aria-label', name);
+        dropdown.addOptions(options).setValue(current()[key]).onChange((value) => {
+          if (!isChoice(value, values)) return this.invalidChoice();
+          return update({ [key]: value }, refreshPicker);
+        });
+        setting.addColorPicker((picker) => {
+          picker.setValue(current()[color.key]).onChange((value) => update({ [color.key]: value }));
+        });
+        pickerInput = setting.controlEl.querySelector('input[type="color"]');
+        pickerInput?.classList.add('motto-session-inline-color');
+        pickerInput?.setAttribute('aria-label', color.label);
+        refreshPicker();
+        setting.addExtraButton(this.resetButton(() => update({ [key]: defaults[key] }, () => {
+          dropdown.setValue(current()[key]);
+          refreshPicker();
+        }), () => current()[key] !== defaults[key]));
+      });
+    };
+    const flag = (key: 'titleBold' | 'titleItalic' | 'highlight', name: string, description?: string) => {
+      const setting = this.createSetting(parent, name, disabled, mode);
+      if (description) setting.setDesc(description);
+      setting.addToggle((toggle) => {
+        toggle.setValue(current()[key]).onChange((value) => update({ [key]: value }));
+        setting.addExtraButton(this.resetButton(() => update({ [key]: defaults[key] },
+          () => { toggle.setValue(current()[key]); }), () => current()[key] !== defaults[key]));
+      });
+    };
+    const iconName = 'Session header icon color';
+    const icon = this.createSetting(parent, iconName, disabled, mode).setDesc('Reset to follow the active theme.');
+    icon.addColorPicker((picker) => {
+      picker.setValue(current().iconColor || '#7850bf').onChange((value) => update({ iconColor: value }));
+      icon.addExtraButton(this.resetButton(() => update({ iconColor: defaults.iconColor },
+        () => { picker.setValue('#7850bf'); }), () => current().iconColor !== defaults.iconColor));
+    });
+    icon.controlEl.querySelector('input[type="color"]')?.setAttribute('aria-label', iconName);
+
+    choice('background', 'Session header background color', SESSION_HEADER_BACKGROUNDS, {
+      panel: 'Theme panel background (default)', note: 'Same as note background', code: 'Same as code background',
+      'note-accent': 'Note background with accent tint', 'code-accent': 'Code background with accent tint', custom: 'Custom color',
+    }, { key: 'backgroundColor', when: 'custom', label: 'Custom session header background color' });
+    const textColor = 'Session header text color';
+    choice('textColorMode', textColor, SESSION_HEADER_TEXT_COLOR_MODES, {
+      fixed: 'Fixed (theme colors)', automatic: 'Automatic contrast (default)', monotone: 'Monotone',
+    }, { key: 'textColor', when: 'monotone', label: 'Monotone session header text color' });
+
+    flag('titleBold', 'Bold session title');
+    flag('titleItalic', 'Italic session title');
+    const font = this.createSetting(parent, 'Session title font size', disabled, mode)
+      .setDesc(`A positive whole number of pixels. Default: ${defaults.titleFontSize}.`);
+    font.addText((text) => {
+      text.inputEl.type = 'number';
+      text.inputEl.min = '1';
+      text.inputEl.setAttribute('aria-label', 'Session title font size in pixels');
+      text.setValue(String(current().titleFontSize));
+      text.inputEl.addEventListener('change', () => {
+        const titleFontSize = Number(text.getValue());
+        if (!isPositiveInteger(titleFontSize)) {
+          new Notice('Motto Code Block: Enter a positive whole number of pixels.');
+          text.setValue(String(current().titleFontSize));
+        } else void update({ titleFontSize });
+      });
+      font.addExtraButton(this.resetButton(() => update({ titleFontSize: defaults.titleFontSize },
+        () => { text.setValue(String(current().titleFontSize)); }), () => current().titleFontSize !== defaults.titleFontSize));
+    });
+    flag('highlight', 'Show session border', 'Draw an outer border around the session using the session header background color.');
   }
 
   private addTerminalPasteSettings(parent: HTMLElement): void {
@@ -312,14 +428,14 @@ export class MottoSettingsTab extends PluginSettingTab {
   }
 
   private addSessionOutputToggleIcon(parent: HTMLElement, mode: ColorMode, refresh: () => void): void {
-    const update = (icon: OutputToggleIcon, afterSave?: () => void) => this.save((settings) => ({
+    const update = (icon: SessionOutputToggleIcon, afterSave?: () => void) => this.save((settings) => ({
       ...settings, sessionOutputToggleIcons: { ...settings.sessionOutputToggleIcons, [mode]: icon },
     }), afterSave);
-    const disabled = () => !this.motto.settings.commandBlocks || this.motto.settings.sessionMenuDisplay !== 'header';
+    const disabled = () => !this.motto.settings.commandBlocks;
     this.createSetting(parent, 'Session output toggle icon', disabled, mode)
-      .setDesc('Choose the icon pair for opening and closing all outputs in the session header.').addDropdown((dropdown) => {
-        dropdown.addOptions(OUTPUT_TOGGLE_ICON_OPTIONS).setValue(this.motto.settings.sessionOutputToggleIcons[mode]).onChange((value) => {
-          if (!isChoice(value, OUTPUT_TOGGLE_ICONS)) return this.invalidChoice();
+      .setDesc('Choose the icon pair for opening and closing all outputs in the session header. None hides both shortcuts.').addDropdown((dropdown) => {
+        dropdown.addOptions({ ...OUTPUT_TOGGLE_ICON_OPTIONS, none: 'None' }).setValue(this.motto.settings.sessionOutputToggleIcons[mode]).onChange((value) => {
+          if (!isChoice(value, SESSION_OUTPUT_TOGGLE_ICONS)) return this.invalidChoice();
           return update(value);
         });
       }).addExtraButton(this.resetButton(

@@ -70,6 +70,8 @@
   box-shadow: 0 1px 3px rgb(0 0 0 / 15%);
 }
 
+.motto-settings .motto-session-inline-color[hidden] { display: none; }
+
 .motto-settings .motto-prompt-pattern .setting-item-control {
   flex: 1 1 22rem;
   min-width: 0;
@@ -829,6 +831,8 @@ body.theme-dark .motto-output-wide-dark {
 .motto-session-bar[hidden],
 .motto-session-bar :is(.motto-terminal-icon, .motto-session-label)[hidden],
 .motto-session-shortcuts[hidden] { display: none; }
+body:not(.theme-dark) .motto-session-no-shortcuts-light,
+body.theme-dark .motto-session-no-shortcuts-dark { display: none; }
 .motto-session-bar[data-display="header"] {
   flex-wrap: wrap;
   justify-content: space-between;
@@ -859,18 +863,18 @@ body.theme-dark .motto-output-wide-dark {
 .motto-session-shortcuts > button.motto-command-button:disabled { opacity: 0.45; cursor: default; }
 .motto-session-controls > button.motto-session-menu {
   --motto-session-menu-default-background: var(--background-secondary);
-  --motto-session-menu-background: var(--motto-session-menu-light-background);
+  --motto-session-menu-background: var(--motto-session-menu-light-background, var(--motto-session-menu-default-background));
   --motto-session-menu-stroke: var(--motto-session-menu-light-stroke);
   --motto-session-menu-hover-tint: black;
   width: 38px;
   height: 38px;
   padding: 0;
   border-radius: 50%;
-  background-color: var(--motto-session-menu-background, var(--motto-session-menu-default-background));
+  background-color: var(--motto-session-menu-background);
   color: var(--motto-session-menu-stroke, var(--text-muted));
 }
 body.theme-dark .motto-session-controls > button.motto-session-menu {
-  --motto-session-menu-background: var(--motto-session-menu-dark-background);
+  --motto-session-menu-background: var(--motto-session-menu-dark-background, var(--motto-session-menu-default-background));
   --motto-session-menu-stroke: var(--motto-session-menu-dark-stroke);
   --motto-session-menu-hover-tint: white;
 }
@@ -879,7 +883,7 @@ body.theme-dark .motto-session-controls > button.motto-session-menu {
   --motto-session-menu-default-background: var(--background-primary);
 }
 .motto-session-controls > button.motto-session-menu:is(:hover, [aria-expanded="true"]) {
-  --motto-session-menu-hover-background: color-mix(in srgb, var(--motto-session-menu-background), var(--motto-session-menu-hover-tint) 15%);
+  --motto-session-menu-hover-background: color-mix(in srgb, var(--motto-session-menu-background), white 10%);
   --motto-session-menu-hover-stroke: color-mix(in srgb, var(--motto-session-menu-stroke), var(--motto-session-menu-hover-tint) 15%);
   background-color: var(--motto-session-menu-hover-background, var(--background-modifier-hover));
   color: var(--motto-session-menu-hover-stroke, var(--text-normal));
@@ -908,6 +912,139 @@ body.theme-dark .motto-session-controls > button.motto-session-menu {
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
+
+.motto-session-source-hidden,
+.motto-session-piece.motto-session-piece-folded,
+.motto-session-note-header[hidden],
+.motto-session-note-header > .motto-session-heading,
+.motto-session-note-content [hidden] { display: none !important; }
+.motto-session-note-header,
+.motto-session-menu-metadata {
+  --motto-session-context-user: var(--code-string, var(--color-green));
+  --motto-session-context-host: var(--code-function, var(--color-orange));
+  --motto-session-context-cwd: var(--code-value, var(--color-cyan));
+}
+.motto-session-bar.motto-session-note-header,
+.markdown-source-view.mod-cm6 .cm-content > .motto-session-note-header:not([hidden]) {
+  display: flow-root;
+  padding: 6px 8px 6px 10px;
+  background: var(--motto-session-note-bg);
+  color: var(--motto-session-ink-normal, var(--text-normal));
+}
+.motto-session-note-header > .motto-session-controls {
+  position: relative;
+  z-index: 1;
+  float: inline-end;
+  margin-inline-start: 8px;
+}
+.motto-session-note-header .motto-session-shortcuts > button.motto-command-button {
+  color: var(--motto-session-ink-muted, var(--text-muted));
+}
+.motto-session-note-content {
+  --motto-session-icon-size: 18px;
+  --motto-session-icon-gap: 7px;
+  padding-inline-start: calc(var(--motto-session-icon-size) + var(--motto-session-icon-gap));
+  overflow-wrap: anywhere;
+}
+.motto-session-note-summary > .motto-terminal-icon {
+  --motto-header-icon-size: var(--motto-session-icon-size);
+  --motto-terminal-color: var(--motto-session-icon-color);
+  /* Keep the icon in the first line box, but place it in the gutter. */
+  display: inline-block;
+  vertical-align: bottom;
+  margin-inline: calc(-1 * (var(--motto-session-icon-size) + var(--motto-session-icon-gap))) var(--motto-session-icon-gap);
+}
+.motto-session-note-summary,
+.motto-session-note-extras {
+  color: var(--motto-session-ink-muted, var(--text-muted));
+  font-size: var(--font-ui-smaller, 12px);
+}
+.motto-session-note-summary { line-height: 1.25; }
+.motto-session-note-summary > .motto-session-note-details { display: contents; }
+.motto-session-note-title {
+  display: block;
+  color: var(--motto-session-ink-normal, var(--text-normal));
+  font-size: var(--motto-session-title-size);
+}
+.motto-session-note-content > .motto-session-note-title { margin-block: 6px; }
+.motto-session-note-summary > button.motto-session-count {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: bottom;
+  block-size: auto;
+  min-block-size: 0;
+  padding: 0;
+  margin-inline-end: 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  box-shadow: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.motto-session-note-summary > button:is(:hover, :focus-visible) { text-decoration: underline; }
+.motto-session-note-details > *, .motto-session-note-extras > * {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 4px;
+  max-inline-size: calc(100% - 8px);
+  margin-inline-end: 8px;
+}
+.motto-session-note-summary > .motto-session-note-details > * { vertical-align: bottom; }
+:is(.motto-session-note-details, .motto-session-menu-metadata) code { display: inline; color: inherit; background: none; }
+.motto-session-note-details code { padding: 0; }
+.motto-session-context-user { color: var(--motto-session-ink-user, var(--motto-session-context-user)); }
+.motto-session-context-host { color: var(--motto-session-ink-host, var(--motto-session-context-host)); }
+.motto-session-context-cwd { color: var(--motto-session-ink-cwd, var(--motto-session-context-cwd)); }
+.motto-session-note-field > :first-child { display: inline-flex; align-self: center; flex: none; }
+.motto-session-note-field .svg-icon, .motto-session-note-annotations .svg-icon { width: 14px; height: 14px; }
+.motto-session-note-content > .motto-session-note-extras { display: block; line-height: 1.55; margin-block-start: 4px; }
+.motto-session-note-tag {
+  padding-inline: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--motto-session-note-bg, var(--background-secondary)), var(--interactive-accent) 15%);
+}
+.motto-session-menu-metadata { font-size: var(--font-ui-small, 13px); }
+.motto-session-menu-metadata code { font-size: inherit; }
+.motto-session-menu-metadata .motto-session-note-tag { display: inline-block; }
+.motto-session-menu-parameter-value { color: var(--text-normal); }
+.motto-session-note-description { margin-block-start: 4px; }
+.motto-session-note-description p:first-child { margin-block-start: 0; }
+.motto-session-note-description p:last-child { margin-block-end: 0; }
+.motto-session-note-content > ul.motto-session-note-annotations { margin: 4px 0 0; padding: 0; list-style: none; }
+.motto-session-note-content > ul.motto-session-note-annotations > li {
+  position: relative;
+  margin: 2px 0;
+  padding: 0;
+  padding-inline-start: 19px;
+}
+.motto-session-note-annotations > li > :first-child {
+  display: flex;
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc((1lh - 14px) / 2);
+}
+.motto-session-note-annotations [data-tone="blue"] { color: var(--motto-session-ink-blue, var(--color-blue)); }
+.motto-session-note-annotations [data-tone="cyan"] { color: var(--motto-session-ink-cyan, var(--color-cyan)); }
+.motto-session-note-annotations [data-tone="green"] { color: var(--motto-session-ink-green, var(--color-green)); }
+.motto-session-note-annotations [data-tone="orange"] { color: var(--motto-session-ink-orange, var(--color-orange)); }
+.motto-session-note-annotations [data-tone="red"] { color: var(--motto-session-ink-red, var(--color-red)); }
+.motto-session-note-annotations [data-tone="purple"] { color: var(--motto-session-ink-purple, var(--color-purple)); }
+.motto-session-note-annotations [data-tone="gray"] { color: var(--motto-session-ink-gray, var(--text-muted)); }
+.motto-session-note-header[data-text-color-mode="monotone"] .motto-session-note-content,
+.motto-session-note-header[data-text-color-mode="monotone"] .motto-session-note-content * {
+  color: var(--motto-session-monotone-color);
+}
+.markdown-source-view .motto-session-note-header:not(.motto-session-note-highlight),
+.motto-session-note-header.motto-session-note-ended { border-radius: var(--code-radius, 6px); }
+.motto-session-note-header.motto-session-note-highlight {
+  border-block-start: 3px solid var(--motto-session-note-bg);
+  border-inline: 3px solid var(--motto-session-note-bg);
+}
+.motto-session-note-header.motto-session-note-highlight.motto-session-note-ended { border-block-end: 3px solid var(--motto-session-note-bg); }
+
 .motto-session-prompt-label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .motto-session-prompt-label > .motto-session-prompt-write {
   display: grid;
@@ -1435,6 +1572,28 @@ body:not(.is-mobile) .modal.motto-terminal-session-modal {
   margin-block-end: 0;
   border-end-start-radius: 0;
   border-end-end-radius: 0;
+}
+
+.markdown-rendered .motto-session-piece {
+  margin-block: 0;
+  border-radius: 0;
+}
+.markdown-rendered .motto-session-piece.motto-session-piece-highlight { border-inline: 3px solid var(--motto-session-note-bg); }
+.markdown-source-view.mod-cm6 .cm-content > .motto-session-piece-highlight {
+  margin-block: 0;
+  border-radius: 0;
+  border-inline: 3px solid var(--motto-session-frame-color, var(--background-secondary));
+}
+.markdown-rendered .motto-session-piece.motto-session-piece-last,
+.markdown-source-view.mod-cm6 .cm-content > .motto-session-piece-highlight.motto-session-piece-last {
+  border-end-start-radius: var(--code-radius, 6px);
+  border-end-end-radius: var(--code-radius, 6px);
+}
+.markdown-rendered .motto-session-piece.motto-session-piece-highlight.motto-session-piece-last {
+  border-block-end: 3px solid var(--motto-session-note-bg);
+}
+.markdown-source-view.mod-cm6 .cm-content > .motto-session-piece-highlight.motto-session-piece-last {
+  border-block-end: 3px solid var(--motto-session-frame-color, var(--background-secondary));
 }
 
 .motto-command-output-partial:not([hidden]) {

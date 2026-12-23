@@ -126,21 +126,135 @@ describe('settings tab', () => {
     const name = 'Session output toggle icon';
     const select = () => row(name).querySelector('select')!;
     const options = (element: HTMLSelectElement) => [...element.options].map(({ value, text }) => [value, text]);
-    expect(options(select())).toEqual(options(row('Output toggle icon').querySelector('select')!));
-    expect(select().disabled).toBe(true);
-    change('Session menu display', 'header');
-    await vi.waitFor(() => { expect(select().disabled).toBe(false); });
+    expect(options(select())).toEqual([...options(row('Output toggle icon').querySelector('select')!), ['none', 'None']]);
+    expect(select().disabled).toBe(false);
     change(name, 'book');
-    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'eye' }); });
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'expand' }); });
     change('Editing theme', 'dark');
-    await vi.waitFor(() => { expect(select().value).toBe('eye'); });
-    change(name, 'hippo');
-    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'hippo' }); });
+    await vi.waitFor(() => { expect(select().value).toBe('expand'); });
+    change(name, 'none');
+    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'none' }); });
     expect(saved[saved.length - 1]?.outputToggleStyles).toEqual(DEFAULT_SETTINGS.outputToggleStyles);
     reset(name);
     await vi.waitFor(() => {
-      expect(select().value).toBe('eye');
-      expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'eye' });
+      expect(select().value).toBe('expand');
+      expect(saved[saved.length - 1]?.sessionOutputToggleIcons).toEqual({ light: 'book', dark: 'expand' });
+    });
+  });
+
+  it('saves and resets moving metadata separately from session menu placement', async () => {
+    const { row, change, reset, saved } = fixture(true);
+    const name = 'Move metadata to the menu in narrow panes';
+    change(name, false);
+    await vi.waitFor(() => {
+      expect(saved[saved.length - 1]?.sessionHeader.moveMetadata).toBe(false);
+    });
+    expect(saved[saved.length - 1]?.sessionMenuDisplay).toBe('compact');
+    reset(name);
+    await vi.waitFor(() => {
+      expect(saved[saved.length - 1]?.sessionHeader.moveMetadata).toBe(true);
+      expect(row(name).querySelector('input')?.checked).toBe(true);
+    });
+  });
+
+  it('edits session header styles for the selected theme without changing the other theme or shared settings', async () => {
+    const { row, change, reset, saved } = fixture(true);
+    const lastSaved = () => saved[saved.length - 1]?.sessionHeader;
+    change('User, host, and directory display', 'prompt');
+    change('Editing theme', 'dark');
+    const icon = 'Session header icon color';
+    await vi.waitFor(() => {
+      expect(row(icon).querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Dark');
+    });
+
+    change(icon, '#123456');
+    change('Session header background color', 'note');
+    change('Session header text color', 'fixed');
+    change('Bold session title', false);
+    change('Italic session title', true);
+    change('Session title font size', '19');
+    change('Show session border', false);
+    await vi.waitFor(() => {
+      expect(lastSaved()).toMatchObject({
+        context: 'prompt',
+        light: DEFAULT_SETTINGS.sessionHeader.light,
+        dark: {
+          iconColor: '#123456', background: 'note', textColorMode: 'fixed',
+          titleBold: false, titleItalic: true, titleFontSize: 19, highlight: false,
+        },
+      });
+    });
+    reset(icon);
+    change('Editing theme', 'light');
+    await vi.waitFor(() => {
+      expect(row('Session title font size').querySelector('input')?.value).toBe('15');
+      expect(row('User, host, and directory display').querySelector('select')?.value).toBe('prompt');
+      expect(lastSaved()?.dark.iconColor).toBe('');
+    });
+  });
+
+  it.each([false, true])('shows the session background picker only for a custom color (declarative=%s)', async (declarative) => {
+    const { row, change, reset, saved } = fixture(declarative);
+    const name = 'Session header background color';
+    const select = row(name).querySelector('select')!;
+    const picker = row(name).querySelector<HTMLInputElement>('input[type="color"]')!;
+    expect(select.nextElementSibling).toBe(picker);
+    expect([...select.options].map((option) => option.text)).toEqual([
+      'Theme panel background (default)', 'Same as note background', 'Same as code background',
+      'Note background with accent tint', 'Code background with accent tint', 'Custom color',
+    ]);
+    expect(select.value).toBe('panel');
+    expect(picker.hidden).toBe(true);
+
+    change(name, 'custom');
+    await vi.waitFor(() => { expect(picker.hidden).toBe(false); });
+    picker.value = '#347ba1';
+    picker.dispatchEvent(new Event('input'));
+    change(name, 'code-accent');
+    await vi.waitFor(() => {
+      expect(picker.hidden).toBe(true);
+      expect(saved[saved.length - 1]?.sessionHeader.light).toMatchObject({ background: 'code-accent', backgroundColor: '#347ba1' });
+    });
+    change(name, 'custom');
+    await vi.waitFor(() => {
+      expect(picker.hidden).toBe(false);
+      expect(picker.value).toBe('#347ba1');
+    });
+    reset(name);
+    await vi.waitFor(() => {
+      expect(picker.hidden).toBe(true);
+      expect(select.value).toBe('panel');
+      expect(saved[saved.length - 1]?.sessionHeader.light).toMatchObject({ background: 'panel', backgroundColor: '#347ba1' });
+    });
+  });
+
+  it('saves the text color separately from the mode and shows the inline picker only for Monotone', async () => {
+    const { row, change, reset, saved } = fixture(true);
+    const name = 'Session header text color';
+    const select = row(name).querySelector('select')!;
+    const picker = row(name).querySelector<HTMLInputElement>('input[type="color"]')!;
+    expect(select.nextElementSibling).toBe(picker);
+    expect(picker.hidden).toBe(true);
+    expect(select.value).toBe('automatic');
+
+    change(name, 'monotone');
+    await vi.waitFor(() => { expect(picker.hidden).toBe(false); });
+    picker.value = '#b469ea';
+    picker.dispatchEvent(new Event('input'));
+    change(name, 'fixed');
+    await vi.waitFor(() => {
+      expect(picker.hidden).toBe(true);
+      expect(saved[saved.length - 1]?.sessionHeader.light).toMatchObject({ textColorMode: 'fixed', textColor: '#b469ea' });
+    });
+    reset(name);
+    await vi.waitFor(() => {
+      expect(select.value).toBe('automatic');
+      expect(picker.hidden).toBe(true);
+    });
+    change(name, 'monotone');
+    await vi.waitFor(() => {
+      expect(picker.hidden).toBe(false);
+      expect(picker.value).toBe('#b469ea');
     });
   });
 
@@ -302,7 +416,12 @@ describe('settings tab', () => {
         'Output languages', 'Output background', 'Output background amount', 'Output toggle icon',
         'Reverse output toggle icons', 'Override output toggle color', 'Tap my hip-po!',
       ],
-      ['Session menu display', 'Session label', 'Session menu background color', 'Session menu stroke color', 'Session output toggle icon'],
+      [
+        'Session menu display', 'Session label', 'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
+        'Session header icon color', 'Session header background color', 'Session header text color',
+        'Bold session title', 'Italic session title', 'Session title font size', 'Show session border',
+        'User, host, and directory display', 'Move metadata to the menu in narrow panes',
+      ],
       ['Terminal prompt patterns', 'Terminal continuation patterns', 'Ignored terminal command suffixes'],
     ]);
     const commandGroups = [...sections[2]!.querySelectorAll('.motto-settings-level-3')];
@@ -428,6 +547,8 @@ describe('settings tab', () => {
       'Output background', 'Output background amount',
       'Output toggle icon', 'Reverse output toggle icons', 'Override output toggle color', 'Output toggle color',
       'Session menu background color', 'Session menu stroke color', 'Session output toggle icon',
+      'Session header icon color', 'Session header background color', 'Session header text color',
+      'Bold session title', 'Italic session title', 'Session title font size', 'Show session border',
     ]);
     expect(row('Icon size').querySelector('[role="img"]')?.getAttribute('aria-label')).toContain('Editing Light');
     change('Editing theme', 'dark');

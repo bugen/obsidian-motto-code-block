@@ -2,7 +2,8 @@ import { MarkdownRenderChild, type MarkdownPostProcessorContext } from 'obsidian
 import { isCodeBlockEnabled, isHippoBlock, parseCodeBlocks, reportDiagnostics, type CodeBlock } from './codeblock';
 import { copyCode, createExpandFooter, createHeader, setHeaderFoldState } from './render';
 import { ReadingCodeLayout, shouldShowLineNumbers } from './line-numbers';
-import type { FoldState, MottoSettings } from './settings';
+import { colorMode } from './dom';
+import { sessionHeaderBackgroundCss, type ColorMode, type FoldState, type MottoSettings } from './settings';
 import { hasFoldableHeader, initialOutputState, nextFoldState, nextOutputState, noteFoldOverride, noteOutputOverride, outputPreviewLineCount, previewLineCount, resolveFoldState, type NoteFoldAction, type OutputState } from './folding';
 import { ReadingCommandView, ReadingOutputView, matchesReadingCode } from './command-reading';
 import { ansiPreview } from './command-render';
@@ -10,6 +11,7 @@ import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
 import { sessionCommandCopies } from './commands';
 import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionOutputAction, type SessionPromptMode } from './session-menu';
+import type { RenderSessionMarkdown } from './session-header-view';
 import { terminalContinuationMatcher } from './terminal-continuation';
 
 interface SessionState {
@@ -17,6 +19,7 @@ interface SessionState {
   expandOutputOwners?: boolean;
   wrap?: boolean;
   prompt?: SessionPromptMode;
+  folded?: boolean;
 }
 
 interface ReadingDocument {
@@ -42,6 +45,7 @@ interface Mount {
   noteBodyChange?: NoteFoldChange;
   noteOutputChange?: NoteFoldChange;
   sessionMenu?: SessionMenu;
+  sessionMode?: ColorMode;
 }
 
 interface NoteFoldChange {
@@ -57,6 +61,7 @@ interface NoteFolds {
 }
 
 const readingScope = '.markdown-preview-view, .markdown-embed';
+const sessionCallout = '.callout:is([data-callout="info" i], [data-callout="note" i])';
 
 function addedPreElements(records: MutationRecord[]): Set<HTMLElement> {
   const added = new Set<HTMLElement>();
@@ -73,36 +78,67 @@ function addedPreElements(records: MutationRecord[]): Set<HTMLElement> {
 export class ReadingHeaders {
   private readonly mounts = new Map<HTMLElement, Mount>();
   private readonly documents = new Map<string, ReadingDocument>();
+  private readonly callouts = new Map<HTMLElement, {
+    child: MarkdownRenderChild; document: ReadingDocument; start: number; end: number;
+  }>();
   private readonly noteFolds = new WeakMap<HTMLElement, NoteFolds>();
   private noteFoldObserver?: MutationObserver;
   private readonly pendingScroll = new WeakMap<HTMLElement, AbortController>();
   private readonly readSource: (path: string) => Promise<string | undefined>;
   private readonly getSettings: () => MottoSettings;
+  private readonly renderMarkdown: RenderSessionMarkdown | undefined;
   private disposed = false;
 
   constructor(
     readSource: (path: string) => Promise<string | undefined>,
     getSettings: () => MottoSettings,
+    renderMarkdown?: RenderSessionMarkdown,
   ) {
     this.readSource = readSource;
     this.getSettings = getSettings;
+    this.renderMarkdown = renderMarkdown;
   }
 
   async process(element: HTMLElement, context: MarkdownPostProcessorContext, previewSource?: string): Promise<void> {
-    if (this.disposed || element.closest('.markdown-source-view')) return;
+    if (this.disposed || element.closest('.markdown-source-view, .motto-session-note-header')) return;
     this.foldsFor(element, context.sourcePath, true);
     const pres = [
       ...(element.matches('pre') ? [element] : []),
       ...element.querySelectorAll<HTMLElement>('pre'),
     ].filter((pre) => !pre.closest('.motto-command-view, .motto-ansi-view') &&
       (pre.querySelector(':scope > code') || !pre.textContent?.trim()));
-    if (pres.length === 0) return;
+    const callouts = [
+      ...(element.matches(sessionCallout) ? [element] : []),
+      ...element.querySelectorAll<HTMLElement>(sessionCallout),
+    ];
+    if (!pres.length && !callouts.length) return;
     const source = previewSource ?? await this.readSource(context.sourcePath);
     if (this.disposed || source === undefined) return;
     const settings = this.getSettings();
     const result = parseCodeBlocks(source, settings);
     reportDiagnostics(result.diagnostics, context.sourcePath);
     const document = this.documentFor(context, source, result.blocks, element.closest<HTMLElement>(readingScope));
+    for (const callout of callouts) {
+      const section = context.getSectionInfo(callout) ?? context.getSectionInfo(element);
+      if (!section) {
+        console.warn(`[Motto Code Block] Source positions unavailable for a session header in "${context.sourcePath}".`);
+        continue;
+      }
+      const existing = this.callouts.get(callout);
+      if (existing) {
+        existing.document = document;
+        existing.start = section.lineStart;
+        existing.end = section.lineEnd;
+        continue;
+      }
+      const child = new MarkdownRenderChild(callout);
+      this.callouts.set(callout, { child, document, start: section.lineStart, end: section.lineEnd });
+      child.register(() => {
+        callout.classList.remove('motto-session-source-hidden');
+        this.callouts.delete(callout);
+      });
+      context.addChild(child);
+    }
     const used = new Set([...this.mounts.values()].filter((mount) => mount.document === document)
       .map((mount) => mount.block.from));
     for (const pre of pres) {
@@ -152,6 +188,7 @@ export class ReadingHeaders {
         mount.expandFooter?.remove();
         mount.layout?.destroy();
         pre.classList.remove('motto-code-block', 'motto-code-block-collapsed', 'motto-hippo-native');
+        this.clearSessionPiece(pre);
         this.mounts.delete(pre);
         if (!this.disposed) this.renderOutputs();
       });
@@ -207,15 +244,22 @@ export class ReadingHeaders {
   }
 
   private renderSessionMenu(pre: HTMLElement, mount: Mount, settings: MottoSettings): void {
-    if (!settings.commandBlocks || mount.block.terminal?.session !== 'first') return;
+    if (!settings.commandBlocks || mount.block.terminal?.sessionFrom !== mount.block.from) return;
     const members = this.sessionMembers(mount);
+    const content = mount.block.terminal.sessionHeader;
+    const mode = colorMode(pre.ownerDocument);
+    const markdown = this.renderMarkdown;
     const presentation = {
-      display: settings.sessionMenuDisplay,
+      display: content ? 'header' as const : settings.sessionMenuDisplay,
       label: settings.sessionLabel,
       commandCount: sessionCommandCopies(members, terminalContinuationMatcher(settings.terminalContinuationPatterns)).length,
       hasOutputs: members.some((block) => block.terminal?.output),
       colors: settings.sessionMenuColors,
       outputToggleIcons: settings.sessionOutputToggleIcons,
+      ...(content ? { header: {
+        content, settings: settings.sessionHeader, mode, folded: this.sessionFor(mount)?.folded === true,
+        ...(markdown ? { descriptionRenderer: { render: markdown, path: mount.document.path } } : {}),
+      } } : {}),
     };
     const menu = mount.sessionMenu ??= new SessionMenu(pre.ownerDocument, presentation, () => {
       const from = mount.block.terminal?.sessionFrom;
@@ -239,10 +283,24 @@ export class ReadingHeaders {
       return {
         hasCommands: commands.length > 0,
         hasOutputs: blocks.some((block) => block.terminal?.output),
-        changeOutputs: (action) => act((state) => {
-          state.outputAction = action;
-          if (action === 'open-outputs') state.expandOutputOwners = true;
-        }, () => this.updateSession(document, blocks, action, this.foldsFor(pre, document.path))),
+        changeOutputs: (action, options) => {
+          let expanded = false;
+          act((state) => {
+            if (options?.expandSession && state.folded) {
+              state.folded = false;
+              expanded = true;
+            }
+            state.outputAction = action;
+            if (action === 'open-outputs') state.expandOutputOwners = true;
+          }, () => {
+            const folds = this.foldsFor(pre, document.path);
+            this.updateSession(document, blocks, action, folds);
+            if (expanded) {
+              this.renderSessionMenu(pre, mount, settings);
+              folds?.refreshLayout?.();
+            }
+          });
+        },
         changeWrap: (wrap) => act((state) => {
           state.wrap = wrap;
         }, () => {
@@ -251,6 +309,14 @@ export class ReadingHeaders {
             member.commandWraps.clear();
             this.renderBody(memberPre, member);
           }
+          this.syncSessionPresentation(settings);
+        }),
+        toggleFold: () => act((state) => {
+          state.folded = !state.folded;
+        }, () => {
+          this.renderSessionMenu(pre, mount, settings);
+          this.syncSessionPresentation(settings);
+          this.foldsFor(pre, document.path)?.refreshLayout?.();
         }),
         changePrompt: (mode) => act((state) => {
           state.prompt = mode;
@@ -258,8 +324,9 @@ export class ReadingHeaders {
         copyCommands: () => { void copyCode(pre.ownerDocument, commands.join('\n')); },
       };
     });
+    mount.sessionMode = mode;
     menu.update(presentation);
-    const anchor = mount.header ?? pre;
+    const anchor = mount.header ?? (mount.layout instanceof ReadingCommandView ? mount.layout.element : pre);
     menu.element.hidden = pre.hidden;
     if (menu.element.nextElementSibling !== anchor) anchor.before(menu.element);
     menu.attach();
@@ -429,10 +496,24 @@ export class ReadingHeaders {
     this.renderOutputs();
   }
 
+  refreshSessionTheme(): void {
+    const settings = this.getSettings();
+    let themeChanged = false;
+    for (const [pre, mount] of this.mounts) {
+      if (!mount.sessionMenu || !mount.block.terminal?.sessionHeader) continue;
+      if (mount.sessionMode !== colorMode(pre.ownerDocument)) {
+        this.renderSessionMenu(pre, mount, settings);
+        themeChanged = true;
+      } else mount.sessionMenu.refreshContrast();
+    }
+    if (themeChanged) this.syncSessionPresentation(settings);
+  }
+
   destroy(): void {
     this.disposed = true;
     this.noteFoldObserver?.disconnect();
     for (const mount of [...this.mounts.values()]) mount.child.unload();
+    for (const { child } of this.callouts.values()) child.unload();
     this.mounts.clear();
     this.documents.clear();
   }
@@ -485,7 +566,7 @@ export class ReadingHeaders {
     const settings = this.getSettings();
     mount.header?.remove();
     mount.header = null;
-    if (!settings.commandBlocks || mount.block.terminal?.session !== 'first') {
+    if (!settings.commandBlocks || mount.block.terminal?.sessionFrom !== mount.block.from) {
       mount.sessionMenu?.destroy();
       delete mount.sessionMenu;
     }
@@ -640,6 +721,86 @@ export class ReadingHeaders {
       const from = mount.block.commandFrom;
       if (from === undefined || (matches && !matches(mount, pre, from))) continue;
       if (this.render(pre, mount)) onLayoutChanged?.(mount, pre);
+    }
+    this.syncSessionPresentation(this.getSettings());
+  }
+
+  private clearSessionPiece(element: HTMLElement): void {
+    if (!element.classList.contains('motto-session-piece')) return;
+    element.classList.remove('motto-session-piece', 'motto-session-piece-highlight', 'motto-session-piece-last', 'motto-session-piece-folded');
+    element.style.removeProperty('--motto-session-note-bg');
+  }
+
+  private syncSessionPresentation(settings: MottoSettings): void {
+    type Group = { last?: HTMLElement; from: number; menu?: HTMLElement };
+    const backgrounds = {
+      light: sessionHeaderBackgroundCss(settings.sessionHeader.light),
+      dark: sessionHeaderBackgroundCss(settings.sessionHeader.dark),
+    };
+    const groups = new Map<ReadingDocument, Map<number, Group>>();
+    const active = new Set<HTMLElement>();
+    for (const [pre, mount] of this.mounts) {
+      const { document, block, layout } = mount;
+      const command = block.commandFrom === undefined ? block : document.blocks.get(block.commandFrom);
+      const from = command?.terminal?.sessionFrom;
+      const first = from === undefined ? undefined : document.blocks.get(from);
+      const pieces = [mount.header, layout instanceof ReadingCommandView || layout instanceof ReadingOutputView
+        ? layout.element : pre, mount.expandFooter].filter((element) => element != null);
+      this.clearSessionPiece(pre);
+      if (!settings.commandBlocks || !first?.terminal?.sessionHeader || from === undefined) {
+        for (const piece of pieces) this.clearSessionPiece(piece);
+        continue;
+      }
+      // Keep Obsidian's independently mounted Markdown sections in place.
+      const inDocument = groups.get(document) ?? new Map<number, Group>();
+      groups.set(document, inDocument);
+      const group = inDocument.get(from) ?? { from: -1 };
+      inDocument.set(from, group);
+      if (mount.sessionMenu) {
+        group.menu = mount.sessionMenu.element;
+        const { startLine, callout: type, title } = first.terminal.sessionHeader;
+        let closest: HTMLElement | undefined;
+        let closestStartsAtHeader = false;
+        for (const [callout, range] of this.callouts) {
+          if (range.document !== document || startLine < range.start || first.startLine - 1 > range.end ||
+              callout.dataset.callout?.toLowerCase() !== type ||
+              !(callout.compareDocumentPosition(pre) & Node.DOCUMENT_POSITION_FOLLOWING) ||
+              callout.contains(pre) || active.has(callout)) continue;
+          const startsAtHeader = range.start === startLine;
+          // A section can contain more than one callout, so its range alone is not always enough.
+          if (!startsAtHeader && (!title ||
+              callout.querySelector(':scope > .callout-title > .callout-title-inner')?.textContent?.trim() !== title)) continue;
+          if (!closest || (startsAtHeader && !closestStartsAtHeader) ||
+              (startsAtHeader === closestStartsAtHeader && (callout.contains(closest) ||
+                (!closest.contains(callout) && (closest.compareDocumentPosition(callout) & Node.DOCUMENT_POSITION_FOLLOWING))))) {
+            closest = callout;
+            closestStartsAtHeader = startsAtHeader;
+          }
+        }
+        if (closest) active.add(closest);
+      }
+      const folded = document.sessions.get(from)?.folded === true;
+      const mode = colorMode(pre.ownerDocument);
+      for (const piece of pieces) {
+        piece.classList.add('motto-session-piece');
+        piece.classList.toggle('motto-session-piece-highlight', settings.sessionHeader[mode].highlight);
+        piece.classList.toggle('motto-session-piece-folded', folded);
+        piece.classList.remove('motto-session-piece-last');
+        piece.style.setProperty('--motto-session-note-bg', backgrounds[mode]);
+        if (!folded && !pre.hidden && !piece.hidden && group.from <= block.from) {
+          group.last = piece;
+          group.from = block.from;
+        }
+      }
+    }
+    for (const inDocument of groups.values()) {
+      for (const { last, menu } of inDocument.values()) {
+        last?.classList.add('motto-session-piece-last');
+        menu?.classList.toggle('motto-session-note-ended', !last);
+      }
+    }
+    for (const callout of this.callouts.keys()) {
+      callout.classList.toggle('motto-session-source-hidden', active.has(callout));
     }
   }
 }

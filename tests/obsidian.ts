@@ -18,14 +18,23 @@ if (typeof Node !== 'undefined') {
       return typeof windowType === 'function' && this instanceof windowType;
     },
   });
-  Node.prototype.createEl = function (tag) {
+  Node.prototype.createEl = function (tag, options) {
     if (!this.ownerDocument) throw new Error('DOM helper requires an owner document.');
     const element = this.ownerDocument.createElement(tag);
+    if (typeof options === 'string') element.className = options;
+    else if (options) {
+      if (options.cls) element.className = Array.isArray(options.cls) ? options.cls.join(' ') : options.cls;
+      if (typeof options.text === 'string') element.textContent = options.text;
+      else if (options.text) element.append(options.text);
+      for (const [key, value] of Object.entries(options.attr ?? {})) {
+        if (value !== null) element.setAttribute(key, String(value));
+      }
+    }
     this.appendChild(element);
     return element;
   };
-  Node.prototype.createDiv = function () { return this.createEl('div'); };
-  Node.prototype.createSpan = function () { return this.createEl('span'); };
+  Node.prototype.createDiv = function (options) { return this.createEl('div', options); };
+  Node.prototype.createSpan = function (options) { return this.createEl('span', options); };
   Node.prototype.createSvg = function (tag) {
     if (!this.ownerDocument) throw new Error('DOM helper requires an owner document.');
     const element = this.ownerDocument.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -100,6 +109,7 @@ class MenuItem {
   title = '';
   label: DocumentFragment | undefined;
   disabled = false;
+  isLabel = false;
   checked = false;
   click?: () => void;
 
@@ -109,6 +119,7 @@ class MenuItem {
     return this;
   }
   setDisabled(disabled: boolean): this { this.disabled = disabled; return this; }
+  setIsLabel(isLabel: boolean): this { this.isLabel = isLabel; return this; }
   setChecked(checked: boolean): this { this.checked = checked; return this; }
   setIcon(): this { return this; }
   onClick(click: () => void): this { this.click = click; return this; }

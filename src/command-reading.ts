@@ -24,6 +24,8 @@ export class ReadingCommandView {
   private readonly expanded: boolean;
   private outputState: OutputState | undefined;
 
+  get element(): HTMLElement { return this.view; }
+
   constructor(
     pre: HTMLElement, block: CodeBlock, commandWraps: Map<number, boolean>, sessionWrap: boolean | undefined,
     settings: Pick<MottoSettings, 'outputToggleStyles' | 'tapMyHippo' | 'commandSpacing' | 'colorInlinePrompts' |
@@ -154,6 +156,8 @@ export class ReadingOutputView {
   private view: ReturnType<typeof commandOutputPreview> | undefined;
   private preview: number | undefined;
   private expand: () => void;
+
+  get element(): HTMLElement | undefined { return this.view?.element; }
 
   constructor(pre: HTMLElement, block: CodeBlock, expand: () => void) {
     this.pre = pre;

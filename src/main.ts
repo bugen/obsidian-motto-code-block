@@ -1,8 +1,9 @@
-import { MarkdownView, Notice, Plugin, TFile } from 'obsidian';
+import { MarkdownRenderer, MarkdownView, Notice, Plugin, TFile } from 'obsidian';
 import { createEditorHeaders } from './editor';
 import type { NoteFoldAction } from './folding';
 import { insertHippo } from './hippo-block';
 import { ReadingHeaders } from './reading';
+import type { RenderSessionMarkdown } from './session-header-view';
 import { parseSettings, type MottoSettings } from './settings';
 import { MottoSettingsTab } from './settings-tab';
 import { pasteTerminalTranscript, type ChooseTerminalPasteStart, type TerminalPasteOptions } from './terminal-paste';
@@ -55,6 +56,8 @@ export default class MottoCodeBlockPlugin extends Plugin {
       sessionModal = modal;
       modal.open();
     });
+    const renderMarkdown: RenderSessionMarkdown = (markup, element, path, component) =>
+      MarkdownRenderer.render(this.app, markup, element, path, component);
     this.reading = new ReadingHeaders(async (path) => {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) {
@@ -62,9 +65,13 @@ export default class MottoCodeBlockPlugin extends Plugin {
         return undefined;
       }
       return this.app.vault.cachedRead(file);
-    }, () => this.settings);
+    }, () => this.settings, renderMarkdown);
     const reading = this.reading;
     this.register(() => reading.destroy());
+    this.registerEvent(this.app.workspace.on('css-change', () => {
+      reading.refreshSessionTheme();
+      this.editorHeaders?.refreshSessionTheme();
+    }));
     this.registerMarkdownPostProcessor((element, context) => {
       if (element.closest('.motto-terminal-session-preview')) return;
       const view = !element.closest('.markdown-embed') && this.app.workspace.getLeavesOfType('markdown')
@@ -107,7 +114,7 @@ export default class MottoCodeBlockPlugin extends Plugin {
       for (const { observer } of pending.values()) observer.disconnect();
       pending.clear();
     });
-    this.editorHeaders = createEditorHeaders(() => this.settings, editSession);
+    this.editorHeaders = createEditorHeaders(() => this.settings, editSession, renderMarkdown);
     this.registerEditorExtension(this.editorHeaders.extension);
     for (const [action, name] of Object.entries(noteFoldCommands) as [NoteFoldAction, string][]) {
       this.addCommand({

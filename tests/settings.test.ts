@@ -24,11 +24,55 @@ describe('saved settings', () => {
 
   it('loads session output icons independently and falls back only for invalid theme values', () => {
     const outputToggleStyles = { light: { icon: 'book' }, dark: { icon: 'monitor' } };
-    expect(parseSettings({ outputToggleStyles }).sessionOutputToggleIcons).toEqual({ light: 'eye', dark: 'eye' });
+    expect(parseSettings({ outputToggleStyles }).sessionOutputToggleIcons).toEqual({ light: 'expand', dark: 'expand' });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const settings = parseSettings({ outputToggleStyles, sessionOutputToggleIcons: { light: 'missing', dark: 'hippo' } });
-    expect(settings.sessionOutputToggleIcons).toEqual({ light: 'eye', dark: 'hippo' });
+    const settings = parseSettings({ outputToggleStyles, sessionOutputToggleIcons: { light: 'missing', dark: 'none' } });
+    expect(settings.sessionOutputToggleIcons).toEqual({ light: 'expand', dark: 'none' });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionOutputToggleIcons.light"'));
+  });
+
+  it('migrates shared session header styles to both modes and ignores removed fields', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { sessionHeader } = parseSettings({
+      sessionHeader: { layout: 'compact', context: 'prompt', titleBold: false, highlight: false,
+        moveMetadata: false, backgroundColor: '#112233', iconSize: 'large', titleFontSize: 0, iconColor: 'inherit' },
+    });
+    const style = {
+      ...DEFAULT_SETTINGS.sessionHeader.light, titleBold: false, highlight: false,
+      background: 'custom', backgroundColor: '#112233',
+    };
+    expect(sessionHeader).toEqual({ context: 'prompt', moveMetadata: false, light: style, dark: style });
+    expect(sessionHeader).not.toHaveProperty('iconSize');
+    expect(sessionHeader).not.toHaveProperty('layout');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.titleFontSize"'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.iconColor"'));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.iconSize"'));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.layout"'));
+  });
+
+  it('keeps the previous theme default and preserves a custom color independently of the selected preset', () => {
+    expect(parseSettings({ sessionHeader: { backgroundColor: '' } }).sessionHeader.light).toMatchObject({
+      background: 'panel', backgroundColor: '#eeeeee',
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { sessionHeader } = parseSettings({ sessionHeader: {
+      light: { background: 'code-accent', backgroundColor: '#367a8a' },
+      dark: { background: 'unsupported', backgroundColor: '#112233' },
+    } });
+    expect(sessionHeader.light).toMatchObject({ background: 'code-accent', backgroundColor: '#367a8a' });
+    expect(sessionHeader.dark).toMatchObject({ background: 'panel', backgroundColor: '#112233' });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.dark.background"'));
+  });
+
+  it('defaults to automatic text contrast and validates the saved mode and monotone color separately', () => {
+    const { sessionHeader } = parseSettings({ sessionHeader: { dark: { textColorMode: 'monotone', textColor: '#b469ea' } } });
+    expect(sessionHeader.light.textColorMode).toBe('automatic');
+    expect(sessionHeader.dark).toMatchObject({ textColorMode: 'monotone', textColor: '#b469ea' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ sessionHeader: { dark: { textColorMode: true, textColor: 'blue' } } }).sessionHeader.dark)
+      .toMatchObject({ textColorMode: 'automatic', textColor: DEFAULT_SETTINGS.sessionHeader.dark.textColor });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.dark.textColorMode"'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionHeader.dark.textColor"'));
   });
 
   it('normalizes session menu colors and keeps the default for invalid fields', () => {

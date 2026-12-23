@@ -1,3 +1,9 @@
+import type { ColorMode } from './settings';
+
+export function colorMode(document: Document): ColorMode {
+  return document.body.classList.contains('theme-dark') ? 'dark' : 'light';
+}
+
 type DomWindow = Window & {
   createEl<K extends keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K];
   createFragment(): DocumentFragment;

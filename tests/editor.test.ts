@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { URL as NodeURL } from 'node:url';
-import { EditorSelection, EditorState, StateEffect } from '@codemirror/state';
-import { EditorView, highlightActiveLine, keymap, runScopeHandlers } from '@codemirror/view';
+import { EditorSelection, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, highlightActiveLine, keymap, runScopeHandlers, WidgetType } from '@codemirror/view';
 import { App, editorInfoField, editorLivePreviewField, Platform, type Editor } from 'obsidian';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ansiIcon from '../src/ansi.svg';
@@ -14,7 +14,10 @@ import { Menu, Notice, setLivePreview } from './obsidian';
 const views: EditorView[] = [];
 const source = 'Intro\n\n```ts file:main.ts\nconst n = 1;\n```\n\n```bash title:Install\nnpm install\n```';
 
-function fixture(livePreview = true, doc = source, initialSettings: MottoSettings = DEFAULT_SETTINGS, editSession?: EditTerminalSession) {
+function fixture(
+  livePreview = true, doc = source, initialSettings: MottoSettings = DEFAULT_SETTINGS,
+  editSession?: EditTerminalSession, extensions: Extension[] = [],
+) {
   let settings = { ...initialSettings };
   const headers = createEditorHeaders(() => settings, editSession);
   const mount = (preview = livePreview) => {
@@ -24,7 +27,7 @@ function fixture(livePreview = true, doc = source, initialSettings: MottoSetting
         doc,
         extensions: [
           editorInfoField.init(() => ({ app: new App(), file: null, hoverPopover: null, editor })),
-          editorLivePreviewField.init(() => preview), headers.extension,
+          editorLivePreviewField.init(() => preview), ...extensions, headers.extension,
         ],
       }),
       parent: document.body,
@@ -43,6 +46,7 @@ afterEach(() => {
   Notice.messages.length = 0;
   for (const view of views.splice(0)) view.destroy();
   document.body.replaceChildren();
+  document.body.classList.remove('theme-dark');
   Platform.isMobile = false;
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -52,6 +56,275 @@ function chooseSession(view: EditorView, title: string): void {
   view.dom.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
   Menu.active!.choose(title);
 }
+
+describe('authored session headers in Live Preview', () => {
+  const intro = 'Intro\n\n';
+  const callout = '> [!Note] Working tree\n>\n> Inspect the repository.\n> - User: alex\n';
+  const first = '```sh cmd\npwd\n```';
+  const second = '```sh cmd\nls\n```';
+  const hover = (element: Element) => {
+    for (const type of ['pointerover', 'pointermove']) {
+      element.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'mouse' }));
+    }
+  };
+
+  it('edits the title or description on click, restores the preview on exit, and respects a blank separator', () => {
+    const start = intro.length + callout.length;
+    const doc = `${intro}${callout}${first}\n${second}`;
+    const nativeCallout = Decoration.set([Decoration.replace({
+      block: true, widget: new class extends WidgetType {
+        toDOM(view: EditorView) {
+          const element = view.dom.ownerDocument.createElement('div');
+          element.className = 'callout';
+          return element;
+        }
+      }(),
+    }).range(intro.length, start - 1)]);
+    const nativePreview = (state: EditorState) => state.selection.main.head >= intro.length && state.selection.main.head < start
+      ? Decoration.none : nativeCallout;
+    const nativeField = StateField.define({
+      create: nativePreview,
+      update: (_, transaction) => nativePreview(transaction.state),
+      provide: (field) => EditorView.decorations.from(field),
+    });
+    const { view } = fixture(true, doc, DEFAULT_SETTINGS, undefined, [nativeField]);
+    const title = () => view.contentDOM.querySelector('.motto-session-note-title')?.textContent;
+    expect(title()).toBe('Working tree');
+    expect(view.contentDOM.querySelector('.callout')).toBeNull();
+    const titleElement = view.contentDOM.querySelector<HTMLElement>('.motto-session-note-title')!;
+    const description = view.contentDOM.querySelector<HTMLElement>('.motto-session-note-description')!;
+    hover(titleElement);
+    hover(description);
+    expect(title()).toBe('Working tree');
+    expect(view.state.selection.main.head).toBe(0);
+    titleElement.click();
+    expect(view.contentDOM.textContent).toContain('> [!Note] Working tree');
+    expect(title()).toBeUndefined();
+    expect(view.state.selection.main.head).toBe(doc.indexOf('\n', intro.length));
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(title()).toBe('Working tree');
+    view.contentDOM.querySelector<HTMLElement>('.motto-session-note-description')!.click();
+    expect(title()).toBeUndefined();
+    expect(view.state.selection.main.head).toBe(doc.indexOf('\n> - User:'));
+    view.dispatch({ selection: { anchor: 0 } });
+    view.dispatch({ changes: { from: start, insert: '\n' } });
+    expect(title()).toBeUndefined();
+    expect(view.contentDOM.querySelector('.callout')).not.toBeNull();
+    view.dispatch({ changes: { from: start, to: start + 1 } });
+    expect(title()).toBe('Working tree');
+  });
+
+  it('keeps the session controls separate from editing and supports clicking the description', () => {
+    const doc = `${intro}${callout}${first}\n\`\`\`plaintext\n/project\n\`\`\`\n${second}`;
+    const { view } = fixture(true, doc);
+    const control = (selector: string) => view.contentDOM.querySelector<HTMLButtonElement>(selector)!;
+    const activate = (selector: string) => {
+      const button = control(selector);
+      hover(button);
+      button.click();
+      expect(view.contentDOM.querySelector('.motto-session-note-title')?.textContent).toBe('Working tree');
+      expect(view.state.selection.main.head).toBe(0);
+    };
+    activate('.motto-session-menu');
+    expect(Menu.active?.items.some(({ title }) => title === 'Edit session header')).toBe(false);
+    Menu.active?.hide();
+    activate('[aria-label="Open all outputs"]');
+    expect(view.contentDOM.querySelector('.motto-command-output')?.textContent).toContain('/project');
+    activate('[aria-label="Close all outputs"]');
+    expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();
+    activate('.motto-session-note-summary button');
+    expect(control('.motto-session-note-summary button').getAttribute('aria-expanded')).toBe('false');
+    view.contentDOM.querySelector<HTMLElement>('.motto-session-note-description')!.click();
+    expect(view.contentDOM.textContent).toContain('> Inspect the repository.');
+  });
+
+  it('keeps the callout rendered in a read-only editor', () => {
+    const doc = `${intro}${callout}${first}\n${second}`;
+    const { view } = fixture(true, doc);
+    view.dispatch({ effects: StateEffect.appendConfig.of(EditorState.readOnly.of(true)) });
+    const title = view.contentDOM.querySelector<HTMLElement>('.motto-session-note-title')!;
+    expect(title.hasAttribute('tabindex')).toBe(false);
+    hover(title);
+    title.click();
+    expect(view.contentDOM.contains(title)).toBe(true);
+    expect(view.state.selection.main.head).toBe(0);
+  });
+
+  it.each(['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'])('enters the callout when %s moves the caret toward it', (key) => {
+    const { view } = fixture(true, `${intro}${callout}${first}\n${second}`);
+    const before = intro.length - 1;
+    const after = intro.length + callout.length;
+    const forward = key === 'ArrowDown' || key === 'ArrowRight';
+    view.dispatch({ selection: { anchor: forward ? before : after } });
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      vi.spyOn(view, 'moveVertically').mockReturnValue(EditorSelection.cursor(forward ? after : before));
+    }
+    expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key }), 'editor')).toBe(true);
+    expect(view.contentDOM.textContent).toContain('> [!Note] Working tree');
+    expect(view.state.selection.main.head).toBe(forward ? intro.length : after - 1);
+  });
+
+  it('folds only the session body and preserves manually opened output when expanded', () => {
+    const doc = `${intro}${callout}${first}\n\`\`\`plaintext\n/project\n\`\`\`\n${second}\n\nAfter`;
+    const fenceBackground = Decoration.line({ class: 'HyperMD-codeblock-bg' });
+    const nativeFenceLines = EditorView.decorations.of(Decoration.set([
+      fenceBackground.range(doc.indexOf(first)), fenceBackground.range(doc.lastIndexOf('```')),
+    ]));
+    const { view } = fixture(true, doc, DEFAULT_SETTINGS, undefined, [nativeFenceLines]);
+    const count = () => view.contentDOM.querySelector<HTMLButtonElement>('.motto-session-note-summary button')!;
+    const visibleLines = () => [...view.contentDOM.querySelectorAll('.cm-line')].map((line) => line.textContent);
+    chooseSession(view, 'Open all outputs');
+    expect(view.contentDOM.querySelector('.motto-command-output')?.textContent).toContain('/project');
+    view.dispatch({ selection: { anchor: doc.indexOf('pwd') } });
+    count().click();
+    expect(count().getAttribute('aria-expanded')).toBe('false');
+    expect(visibleLines()).toEqual(['Intro', '', '', 'After']);
+    expect(view.contentDOM.textContent).not.toContain('pwd');
+    expect(view.contentDOM.querySelector('.motto-command-output')).toBeNull();
+    view.dispatch({ changes: { from: 0, insert: 'An ' } });
+    expect(count().getAttribute('aria-expanded')).toBe('false');
+    count().click();
+    expect(count().getAttribute('aria-expanded')).toBe('true');
+    expect(view.contentDOM.textContent).toContain('pwd');
+    expect(view.contentDOM.querySelector('.motto-command-output')?.textContent).toContain('/project');
+  });
+
+  it.each([
+    ['Open all outputs', 'Close all outputs', true],
+    ['Close all outputs', 'Open all outputs', false],
+  ])('expands a folded session when the header shortcut %s is clicked', (shortcut, menuAction, open) => {
+    const doc = `${intro}${callout}${first}\n\`\`\`plaintext\n/project\n\`\`\`\n${second}`;
+    const { view } = fixture(true, doc);
+    const count = () => view.contentDOM.querySelector<HTMLButtonElement>('button.motto-session-count')!;
+    count().click();
+    chooseSession(view, menuAction);
+    expect(count().getAttribute('aria-expanded')).toBe('false');
+    expect(view.contentDOM.querySelector('.motto-command-line')).toBeNull();
+
+    view.contentDOM.querySelector<HTMLButtonElement>(`.motto-session-shortcuts [aria-label="${shortcut}"]`)!.click();
+
+    expect(count().getAttribute('aria-expanded')).toBe('true');
+    expect([...view.contentDOM.querySelectorAll('.motto-command-line')].map((line) => line.textContent))
+      .toEqual(['$pwd', '$ls']);
+    expect(view.contentDOM.querySelector('.motto-command-output')?.textContent).toBe(open ? '/project' : undefined);
+  });
+
+  it('frames only the visible session and moves the bottom edge between the command, output, and folded header', () => {
+    const doc = `${intro}${callout}${first}\n${second}\n\`\`\`plaintext\nresult\n\`\`\`\n\n${first}\n${second}`;
+    const settings = parseSettings({ sessionHeader: { light: { background: 'custom', backgroundColor: '#367a8a' } } });
+    const { view, updateSettings } = fixture(true, doc, settings);
+    const content = view.contentDOM;
+    const header = () => content.querySelector('.motto-session-note-header');
+    const pieces = () => [...content.querySelectorAll(':scope > .motto-session-piece-highlight')];
+    const last = () => pieces().filter((piece) => piece.classList.contains('motto-session-piece-last'));
+    const count = () => content.querySelector<HTMLButtonElement>('button.motto-session-count')!;
+    expect(view.dom.style.getPropertyValue('--motto-session-frame-color')).toBe('#367a8a');
+    expect(content.querySelectorAll('.motto-command-line')).toHaveLength(4);
+    expect(pieces().filter((piece) => piece.classList.contains('motto-command-line')).map((piece) => piece.textContent))
+      .toEqual(['$pwd', '$ls']);
+    expect(last()).toEqual(pieces().slice(-1));
+    expect(last()[0]?.textContent).toBe('```');
+
+    chooseSession(view, 'Open all outputs');
+    expect(last()).toEqual([content.querySelector('.motto-command-output')]);
+    view.dispatch({ selection: { anchor: doc.indexOf('result') } });
+    expect(last()).toEqual(pieces().slice(-1));
+    expect(last()[0]?.classList.contains('motto-command-output-source')).toBe(true);
+    expect(last()[0]?.textContent).toBe('```');
+    view.dispatch({ selection: { anchor: 0 } });
+    chooseSession(view, 'Close all outputs');
+    expect(last()[0]?.classList.contains('motto-command-output')).toBe(false);
+    expect(last()[0]?.textContent).toBe('```');
+
+    count().click();
+    expect(pieces()).toHaveLength(0);
+    expect(header()?.classList.contains('motto-session-note-ended')).toBe(true);
+    count().click();
+    expect(last()).toHaveLength(1);
+    expect(header()?.classList.contains('motto-session-note-ended')).toBe(false);
+
+    updateSettings(parseSettings({ sessionHeader: { light: { background: 'code' } } }));
+    expect(view.dom.style.getPropertyValue('--motto-session-frame-color')).toBe('var(--code-background)');
+    expect(header()?.getAttribute('style')).toContain('--motto-session-note-bg: var(--code-background)');
+    updateSettings(parseSettings({ sessionHeader: { light: { highlight: false } } }));
+    expect(header()?.classList.contains('motto-session-note-highlight')).toBe(false);
+    expect(pieces()).toHaveLength(0);
+  });
+
+  it.each([
+    ['```sh cmd fold\nls\n```', '.motto-header[data-fold-state="folded"]'],
+    ['```sh cmd multi expand:1\npwd\nls\n```', '.motto-expand-footer'],
+    ['```sh cmd\n```\n```plaintext\nresult\n```', '.motto-command-empty-line'],
+  ])('ends the session frame on the visible widget for %j', (block, selector) => {
+    const { view } = fixture(true, `${intro}${callout}${first}\n${block}`, { ...DEFAULT_SETTINGS, headerDisplay: 'always' });
+    const last = view.contentDOM.querySelectorAll('.motto-session-piece-highlight.motto-session-piece-last');
+    expect(last).toHaveLength(1);
+    expect(last[0]?.matches(selector)).toBe(true);
+  });
+
+  it('keeps session controls when a header has only one Command Block and removes them when separated', () => {
+    const doc = `${intro}${callout}${first}\n\`\`\`plaintext\n/project\n\`\`\``;
+    const { view } = fixture(true, `${doc}\n${second}`);
+    const content = view.contentDOM;
+    const count = () => content.querySelector<HTMLButtonElement>('button.motto-session-count')!;
+    expect(count().textContent).toBe('2 commands');
+    view.dispatch({ changes: { from: doc.length, to: view.state.doc.length } });
+    expect(count().textContent).toBe('1 command');
+    expect(content.querySelector('.motto-session-piece-last')?.textContent).toBe('```');
+
+    chooseSession(view, 'Open all outputs');
+    expect(content.querySelector('.motto-command-output.motto-session-piece-last')?.textContent).toContain('/project');
+    count().click();
+    expect(count().getAttribute('aria-expanded')).toBe('false');
+    expect(content.textContent).not.toContain('pwd');
+    expect(content.querySelector('.motto-command-output')).toBeNull();
+    count().click();
+    expect(content.querySelector('.motto-command-output.motto-session-piece-last')?.textContent).toContain('/project');
+
+    view.dispatch({ changes: { from: intro.length + callout.length, insert: '\n' } });
+    expect(content.querySelector('.motto-session-bar')).toBeNull();
+    expect(content.querySelector('.motto-command-line')?.textContent).toContain('pwd');
+  });
+
+  it('switches the open session header and frame when the active theme changes', () => {
+    const settings = parseSettings({ sessionHeader: {
+      light: { textColorMode: 'monotone', textColor: '#b469ea', background: 'code' },
+      dark: { textColorMode: 'fixed', background: 'note', iconColor: '#aabbcc',
+        titleBold: false, titleItalic: true, titleFontSize: 19, highlight: false },
+    } });
+    const { view, headers } = fixture(true, `${intro}${callout}${first}`, settings);
+    const header = () => view.contentDOM.querySelector<HTMLElement>('.motto-session-note-header')!;
+    expect(header().dataset.textColorMode).toBe('monotone');
+    expect(header().style.getPropertyValue('--motto-session-monotone-color')).toBe('#b469ea');
+    expect(view.dom.style.getPropertyValue('--motto-session-frame-color')).toBe('var(--code-background)');
+
+    document.body.classList.add('theme-dark');
+    headers.refreshSessionTheme();
+
+    expect(header().dataset.textColorMode).toBe('fixed');
+    expect(header().style.getPropertyValue('--motto-session-monotone-color')).toBe('');
+    expect(header().style.getPropertyValue('--motto-session-note-bg')).toBe('var(--background-primary)');
+    expect(header().style.getPropertyValue('--motto-session-icon-color')).toBe('#aabbcc');
+    expect(header().style.getPropertyValue('--motto-session-title-size')).toBe('19px');
+    const title = header().querySelector<HTMLElement>('.motto-session-note-title')!;
+    expect(title.style.fontWeight).toBe('normal');
+    expect(title.style.fontStyle).toBe('italic');
+    expect(header().classList.contains('motto-session-note-highlight')).toBe(false);
+    expect(view.contentDOM.querySelector('.motto-session-piece-highlight')).toBeNull();
+    expect(view.dom.style.getPropertyValue('--motto-session-frame-color')).toBe('');
+
+    document.body.classList.remove('theme-dark');
+    headers.refreshSessionTheme();
+    expect(header().dataset.textColorMode).toBe('monotone');
+    expect(view.contentDOM.querySelector('.motto-session-piece-highlight')).not.toBeNull();
+  });
+
+  it('leaves the Markdown unchanged in Source mode', () => {
+    const { view } = fixture(false, `${intro}${callout}${first}\n${second}`);
+    expect(view.contentDOM.querySelector('.motto-session-bar')).toBeNull();
+    expect(view.contentDOM.textContent).toContain('> [!Note] Working tree');
+  });
+});
 
 it.each([true, false])('separates boundary editing from copying when available (editable=%s)', (editable) => {
   const doc = '```sh cmd\npwd\n```\n```sh cmd\nls\n```';
@@ -725,7 +998,7 @@ describe('live preview headers', () => {
     expect(trigger.querySelector('svg path')?.getAttribute('d')).toBe('M4 8.5h16 M4 15.5h16');
     const open = shortcuts.querySelector<HTMLButtonElement>('button[aria-label="Open all outputs"]')!;
     const close = shortcuts.querySelector<HTMLButtonElement>('button[aria-label="Close all outputs"]')!;
-    expect(open.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('eye');
+    expect(open.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('chevrons-up-down');
     open.focus();
     const settings = parseSettings({
       sessionMenuDisplay: 'header',

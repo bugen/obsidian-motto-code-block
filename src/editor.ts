@@ -1,10 +1,10 @@
 import { EditorSelection, MapMode, Prec, StateEffect, StateField, Text, type EditorState, type Extension, type Range } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
+import { Decoration, Direction, EditorView, ViewPlugin, WidgetType, keymap, type DecorationSet } from '@codemirror/view';
 import { editorInfoField, editorLivePreviewField, Notice, Platform, type Editor } from 'obsidian';
 import { encodeAnsiSource, hasAnsiControls } from './ansi-text';
 import { isCodeBlockEnabled, isHippoBlock, parseCodeBlocks, reportDiagnostics, updatePromptDisplayInfo, type CodeBlock, type HippoFarmOptions } from './codeblock';
 import { applyHeaderStyles, copyCode, createExpandFooter, createHeader, setHeaderFoldState } from './render';
-import { shouldShowHeader, type FoldState, type MottoSettings } from './settings';
+import { sessionHeaderBackgroundCss, shouldShowHeader, type ColorMode, type FoldState, type MottoSettings } from './settings';
 import { createLineNumber, lineNumberWidth, shouldShowLineNumbers } from './line-numbers';
 import { hasFoldableHeader, initialOutputState, nextFoldState, nextOutputState, noteFoldOverride, noteOutputOverride, outputPreviewLineCount, previewLineCount, resolveFoldState, type NoteFoldAction, type OutputState } from './folding';
 import { commandContinuationPrefixes, commandCopyText, formatCommandPrompt, sessionCommandCopies, splitCommands, type CommandPrompt, type CommandRange } from './commands';
@@ -12,8 +12,9 @@ import { ansiPreview, commandOutputPreview, commandPrompt, commandTools, inlineP
 import { destroyHippoSpeech } from './hippo-speech';
 import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
-import { createEl } from './dom';
+import { colorMode, createEl } from './dom';
 import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionMenuActions, type SessionMenuPresentation, type SessionOutputAction, type SessionPromptMode } from './session-menu';
+import type { RenderSessionMarkdown } from './session-header-view';
 import { noteSessionReplacement, sessionForNote, type EditTerminalSession } from './terminal-session';
 import { terminalContinuationMatcher } from './terminal-continuation';
 
@@ -25,9 +26,13 @@ interface HeaderState {
   outputs: Map<number, OutputState>;
   pendingOutputResets: Set<number>;
   sessionPrompts: Map<number, SessionPromptMode>;
+  foldedSessions: Set<number>;
   ansiEditing: Set<number>;
   commandWraps: Map<number, boolean>;
   decorations: DecorationSet;
+  sessionDecorations: DecorationSet;
+  mode: ColorMode;
+  sessionFrameColor: string;
   commandText: DecorationSet;
   hasCommandWrapOverrides: boolean;
 }
@@ -36,12 +41,33 @@ const toggleFold = StateEffect.define<number>();
 const changeOutput = StateEffect.define<{ from: number; action: 'toggle' | 'expand' }>();
 const changeCommandWrap = StateEffect.define<{ from: number; wrap: boolean }>();
 const changeNoteFolds = StateEffect.define<NoteFoldAction>();
-const changeSessionOutputs = StateEffect.define<{ from: number; action: SessionOutputAction }>();
+const changeSessionOutputs = StateEffect.define<{ from: number; action: SessionOutputAction; expandSession: boolean }>();
 const changeSessionPrompt = StateEffect.define<{ from: number; mode: SessionPromptMode | null }>();
+const toggleSessionFold = StateEffect.define<number>();
 
 type DeleteTerminalBlock = (view: EditorView, commandFrom: number, scope: 'block' | 'output') => void;
 type DeleteBlock = (view: EditorView, from: number, scope: 'block' | 'output' | 'hippo') => void;
 type GetSessionActions = (view: EditorView, from: number) => SessionMenuActions | undefined;
+type SessionPiece = 'middle' | 'last' | undefined;
+const sessionPieceClass = 'motto-session-piece-highlight';
+const sessionLastClass = 'motto-session-piece-last';
+const sessionPieceLine = Decoration.line({ class: sessionPieceClass });
+const sessionLastLine = Decoration.line({ class: `${sessionPieceClass} ${sessionLastClass}` });
+
+function setSessionPiece(element: HTMLElement, piece: SessionPiece): void {
+  element.classList.toggle(sessionPieceClass, piece !== undefined);
+  element.classList.toggle(sessionLastClass, piece === 'last');
+}
+
+function decorateSessionLines(
+  decorations: Range<Decoration>[], doc: Text, startLine: number, endLine: number, piece: SessionPiece,
+): void {
+  if (!piece) return;
+  for (let line = startLine; line <= endLine; line++) {
+    decorations.push((piece === 'last' && line === endLine ? sessionLastLine : sessionPieceLine).range(doc.line(line + 1).from));
+  }
+}
+
 const deleteBlockLabel = 'Delete command block and its output';
 const commandWord = Decoration.mark({ class: 'motto-command-word' });
 const commandScroll = Decoration.mark({ class: 'motto-command-scroll' });
@@ -136,10 +162,11 @@ class HeaderWidget extends WidgetType {
   readonly foldState: FoldState;
   private readonly forceHeader: boolean;
   private readonly remove: DeleteTerminalBlock | undefined;
+  private readonly sessionPiece: SessionPiece;
 
   constructor(
     block: CodeBlock, settings: MottoSettings, foldState: FoldState,
-    forceHeader = false, remove?: DeleteTerminalBlock,
+    forceHeader = false, remove?: DeleteTerminalBlock, sessionPiece?: SessionPiece,
   ) {
     super();
     this.block = block;
@@ -147,6 +174,7 @@ class HeaderWidget extends WidgetType {
     this.foldState = foldState;
     this.forceHeader = forceHeader;
     this.remove = remove;
+    this.sessionPiece = sessionPiece;
   }
 
   private sameContent(other: HeaderWidget): boolean {
@@ -172,13 +200,14 @@ class HeaderWidget extends WidgetType {
 
   override eq(other: HeaderWidget): boolean {
     return this.sameContent(other) && this.foldState === other.foldState &&
-      this.settings.headerStyles === other.settings.headerStyles;
+      this.settings.headerStyles === other.settings.headerStyles && this.sessionPiece === other.sessionPiece;
   }
 
   override updateDOM(header: HTMLElement, _view: EditorView, previous: HeaderWidget): boolean {
     if (!this.sameContent(previous)) return false;
     applyHeaderStyles(header, this.settings.headerStyles);
     setHeaderFoldState(header, this.foldState);
+    setSessionPiece(header, this.sessionPiece);
     return true;
   }
 
@@ -193,6 +222,7 @@ class HeaderWidget extends WidgetType {
         },
       } : undefined);
     if (!header) throw new Error('[Motto Code Block] Cannot mount a disabled header.');
+    setSessionPiece(header, this.sessionPiece);
     const remove = this.remove;
     if (remove) {
       header.classList.add('motto-command-delete-anchor');
@@ -217,19 +247,25 @@ class SessionMenuWidget extends WidgetType {
   private sameSession(other: SessionMenuWidget): boolean {
     return this.from === other.from && this.presentation.display === other.presentation.display &&
       this.presentation.commandCount === other.presentation.commandCount &&
-      this.presentation.hasOutputs === other.presentation.hasOutputs && this.getActions === other.getActions;
+      this.presentation.hasOutputs === other.presentation.hasOutputs && this.getActions === other.getActions &&
+      Boolean(this.presentation.header) === Boolean(other.presentation.header);
   }
 
   override eq(other: SessionMenuWidget): boolean {
+    const header = this.presentation.header;
+    const next = other.presentation.header;
     return this.sameSession(other) && this.presentation.label === other.presentation.label &&
       this.presentation.colors === other.presentation.colors &&
-      this.presentation.outputToggleIcons === other.presentation.outputToggleIcons;
+      this.presentation.outputToggleIcons === other.presentation.outputToggleIcons &&
+      header?.content === next?.content && header?.settings === next?.settings && header?.mode === next?.mode &&
+      header?.folded === next?.folded && header?.descriptionRenderer?.path === next?.descriptionRenderer?.path;
   }
 
   override updateDOM(element: HTMLElement, _view: EditorView, previous: SessionMenuWidget): boolean {
     const menu = editorSessionMenus.get(element);
     if (!menu || !this.sameSession(previous)) return false;
     menu.update(this.presentation);
+    element.classList.toggle('motto-session-note-ended', this.presentation.header?.folded === true);
     return true;
   }
 
@@ -241,6 +277,30 @@ class SessionMenuWidget extends WidgetType {
     }, view);
     const { element } = menu;
     element.dataset.mottoSessionFrom = String(from);
+    if (this.presentation.header) {
+      element.classList.toggle('motto-session-note-ended', this.presentation.header.folded);
+      const ElementClass = element.ownerDocument.defaultView?.Element ?? Element;
+      element.addEventListener('click', (event) => {
+        const { target } = event;
+        if (view.state.readOnly || !(target instanceof ElementClass) ||
+            target.closest('a, button, input, select, textarea, [role="button"], [role="link"]')) return;
+        const region = target.closest('.motto-session-note-title, .motto-session-note-description');
+        if (!region) return;
+        const { doc } = view.state;
+        let line = doc.lineAt(view.posAtDOM(element));
+        if (region.classList.contains('motto-session-note-description')) {
+          const end = doc.lineAt(from).number;
+          for (let number = line.number + 1; number < end; number++) {
+            const candidate = doc.line(number);
+            if (!/[^>\s]/u.test(candidate.text)) continue;
+            line = candidate;
+            break;
+          }
+        }
+        view.dispatch({ selection: { anchor: line.to } });
+        view.focus();
+      });
+    }
     editorSessionMenus.set(element, menu);
     return element;
   }
@@ -269,27 +329,31 @@ class LineNumberWidget extends WidgetType {
 class ExpandWidget extends WidgetType {
   private readonly from: number;
   private readonly hiddenLines: number;
+  private readonly sessionPiece: SessionPiece;
 
-  constructor(from: number, hiddenLines: number) {
+  constructor(from: number, hiddenLines: number, sessionPiece?: SessionPiece) {
     super();
     this.from = from;
     this.hiddenLines = hiddenLines;
+    this.sessionPiece = sessionPiece;
   }
 
   override eq(other: ExpandWidget): boolean {
-    return this.from === other.from && this.hiddenLines === other.hiddenLines;
+    return this.from === other.from && this.hiddenLines === other.hiddenLines && this.sessionPiece === other.sessionPiece;
   }
 
   override toDOM(view: EditorView): HTMLElement {
-    return createExpandFooter(view.dom.ownerDocument, this.hiddenLines, () => {
+    const footer = createExpandFooter(view.dom.ownerDocument, this.hiddenLines, () => {
       view.dispatch({ effects: preserveScroll(view, toggleFold.of(this.from)) });
     });
+    setSessionPiece(footer, this.sessionPiece);
+    return footer;
   }
 }
 
 interface EmptyCommandControls {
   editAt?: number;
-  fallback?: { prefix: string; remove?: DeleteTerminalBlock };
+  fallback?: { prefix: string; remove?: DeleteTerminalBlock; sessionPiece?: SessionPiece };
 }
 
 function promptWidthProperty(from: number): string {
@@ -421,6 +485,7 @@ class CommandWidget extends WidgetType {
       this.prompt.tooltip === other.prompt.tooltip &&
       this.output === other.output && this.emptyControls?.editAt === other.emptyControls?.editAt &&
       this.emptyControls?.fallback?.prefix === other.emptyControls?.fallback?.prefix &&
+      this.emptyControls?.fallback?.sessionPiece === other.emptyControls?.fallback?.sessionPiece &&
       this.emptyControls?.fallback?.remove === other.emptyControls?.fallback?.remove;
   }
 
@@ -469,6 +534,7 @@ class CommandWidget extends WidgetType {
 
     const row = createEl(document, 'div');
     row.className = 'motto-command-line motto-command-empty-line';
+    setSessionPiece(row, fallback.sessionPiece);
     row.contentEditable = 'false';
     row.style.cssText = commandPromptStyle(this.prompt, this.from);
     row.append(marker);
@@ -527,10 +593,11 @@ class OutputWidget extends WidgetType {
   readonly preview: number | undefined;
   private readonly remove: DeleteTerminalBlock | undefined;
   private readonly toggleWidthClasses: string;
+  private readonly sessionPiece: SessionPiece;
 
   constructor(
     commandFrom: number, block: CodeBlock, preview: number | undefined,
-    toggleWidthClasses: string, remove?: DeleteTerminalBlock,
+    toggleWidthClasses: string, remove?: DeleteTerminalBlock, sessionPiece?: SessionPiece,
   ) {
     super();
     this.commandFrom = commandFrom;
@@ -538,6 +605,7 @@ class OutputWidget extends WidgetType {
     this.preview = preview;
     this.toggleWidthClasses = toggleWidthClasses;
     this.remove = remove;
+    this.sessionPiece = sessionPiece;
   }
 
   override eq(other: OutputWidget): boolean {
@@ -545,7 +613,7 @@ class OutputWidget extends WidgetType {
       this.block.language === other.block.language && this.block.ansiRaw === other.block.ansiRaw &&
       this.block.startLine === other.block.startLine && this.block.text === other.block.text &&
       this.block.lineCount === other.block.lineCount && this.preview === other.preview && this.remove === other.remove &&
-      this.toggleWidthClasses === other.toggleWidthClasses;
+      this.toggleWidthClasses === other.toggleWidthClasses && this.sessionPiece === other.sessionPiece;
   }
 
   override toDOM(view: EditorView): HTMLElement {
@@ -555,6 +623,7 @@ class OutputWidget extends WidgetType {
       view.dispatch({ effects: preserveScroll(view, changeOutput.of({ from: this.commandFrom, action: 'expand' })) });
     }, () => { editOutput(view, this.block); }, remove ? () => { remove(view, this.commandFrom, 'output'); } : undefined);
     if (this.toggleWidthClasses) preview.element.classList.add(...this.toggleWidthClasses.split(' '));
+    setSessionPiece(preview.element, this.sessionPiece);
     OutputWidget.previews.set(preview.element, preview);
     return preview.element;
   }
@@ -696,8 +765,12 @@ function sessionMembers(blocks: CodeBlock[], from: number): CodeBlock[] {
 }
 
 function selectionInsideBlock(block: CodeBlock, state: EditorState, from = block.from): boolean {
+  return selectionInsideRange(state, from, block.to);
+}
+
+function selectionInsideRange(state: EditorState, from: number, to: number): boolean {
   return state.selection.ranges.some(({ anchor, head }) =>
-    (anchor >= from && anchor <= block.to) || (head >= from && head <= block.to));
+    (anchor >= from && anchor <= to) || (head >= from && head <= to));
 }
 
 function hasCommandCaret(block: CodeBlock, state: EditorState): boolean {
@@ -776,15 +849,21 @@ function foldedBlocks(
 function decorate(
   blocks: CodeBlock[], settings: MottoSettings, folds: Map<number, FoldState>, state: EditorState,
   outputs: Map<number, OutputState>, ansiEditing: Set<number>, commandWraps: Map<number, boolean>,
-  sessionPrompts: Map<number, SessionPromptMode>, remove: DeleteBlock, getSessionActions: GetSessionActions,
-): Pick<HeaderState, 'decorations' | 'commandText' | 'hasCommandWrapOverrides'> {
+  sessionPrompts: Map<number, SessionPromptMode>, foldedSessions: Set<number>, mode: ColorMode,
+  remove: DeleteBlock, getSessionActions: GetSessionActions, renderMarkdown?: RenderSessionMarkdown,
+): Pick<HeaderState, 'decorations' | 'sessionDecorations' | 'sessionFrameColor' | 'commandText' | 'hasCommandWrapOverrides'> {
   const decorations: Range<Decoration>[] = [];
+  const sessionDecorations: Range<Decoration>[] = [];
   const commandText: Range<Decoration>[] = [];
   const mobile = Platform.isMobile;
   const continuation = terminalContinuationMatcher(settings.terminalContinuationPatterns);
   const toggleWidthClasses = outputToggleClasses(settings.outputToggleStyles);
+  const sessionStyle = settings.sessionHeader[mode];
   let hasCommandWrapOverrides = false;
+  let foldedThrough = -1;
+  let highlightedSession: number | undefined;
   for (const block of blocks) {
+    if (block.from <= foldedThrough) continue;
     if (isHippoBlock(block)) {
       if (state.readOnly || !selectionInsideBlock(block, state)) {
         decorations.push(Decoration.replace({
@@ -796,20 +875,52 @@ function decorate(
     if (settings.commandBlocks && block.commandFrom !== undefined) continue;
     const foldState = folds.get(block.from) ?? 'expanded';
     const terminal = settings.commandBlocks ? block.terminal : undefined;
-    if (terminal?.session === 'first') {
+    if (terminal?.sessionFrom === block.from) {
       const members = sessionMembers(blocks, block.from);
-      decorations.push(Decoration.widget({
-        block: true, side: -2,
-        widget: new SessionMenuWidget(block.from, {
-          display: settings.sessionMenuDisplay,
-          label: settings.sessionLabel,
-          commandCount: sessionCommandCopies(members, continuation).length,
-          hasOutputs: members.some((member) => member.terminal?.output),
-          colors: settings.sessionMenuColors,
-          outputToggleIcons: settings.sessionOutputToggleIcons,
-        }, getSessionActions),
-      }).range(block.from));
+      const content = terminal.sessionHeader;
+      const folded = foldedSessions.has(block.from);
+      const presentation = {
+        display: content ? 'header' as const : settings.sessionMenuDisplay,
+        label: settings.sessionLabel,
+        commandCount: sessionCommandCopies(members, continuation).length,
+        hasOutputs: members.some((member) => member.terminal?.output),
+        colors: settings.sessionMenuColors,
+        outputToggleIcons: settings.sessionOutputToggleIcons,
+      };
+      if (content) {
+        const from = state.doc.line(content.startLine + 1).from;
+        const to = state.doc.line(block.startLine).to;
+        if (state.readOnly || !selectionInsideRange(state, from, to)) {
+          if (sessionStyle.highlight) highlightedSession = block.from;
+          sessionDecorations.push(Decoration.replace({
+            block: true,
+            widget: new SessionMenuWidget(block.from, {
+              ...presentation,
+              header: {
+                content, settings: settings.sessionHeader, mode, folded,
+                ...(renderMarkdown ? { descriptionRenderer: {
+                  render: renderMarkdown, path: state.field(editorInfoField, false)?.file?.path ?? '',
+                } } : {}),
+              },
+            }, getSessionActions),
+          }).range(from, to));
+        }
+        if (folded) {
+          foldedThrough = commandEnd(members[members.length - 1]!, settings);
+          sessionDecorations.push(Decoration.replace({ block: true }).range(block.from, foldedThrough));
+          continue;
+        }
+      } else {
+        decorations.push(Decoration.widget({
+          block: true, side: -2, widget: new SessionMenuWidget(block.from, presentation, getSessionActions),
+        }).range(block.from));
+      }
     }
+    const inSessionFrame = highlightedSession !== undefined && terminal?.sessionFrom === highlightedSession;
+    const lastInSession = terminal?.session === 'last' || terminal?.session === 'single';
+    const sessionPiece = (endsBlock: boolean): SessionPiece => inSessionFrame
+      ? endsBlock && lastInSession ? 'last' : 'middle'
+      : undefined;
     const promptMode = terminal ? sessionPrompts.get(block.from) : undefined;
     const display = withSessionPrompt(block, promptMode);
     const forceHeader = forcesPromptHeader(block, promptMode);
@@ -819,7 +930,7 @@ function decorate(
     if (hasHeader) {
       decorations.push(Decoration.widget({
         widget: new HeaderWidget(display, settings, foldState, forceHeader,
-          !mobile && canRemoveBlock && foldState === 'folded' ? remove : undefined),
+          !mobile && canRemoveBlock && foldState === 'folded' ? remove : undefined, sessionPiece(foldState === 'folded')),
         block: true, side: -1,
       }).range(block.from));
       decorations.push(foldState === 'folded'
@@ -843,7 +954,7 @@ function decorate(
       } }).range(state.doc.line(block.startLine + preview + 1).from));
       const from = state.doc.line(block.startLine + preview + 2).from;
       decorations.push(Decoration.replace({
-        block: true, widget: new ExpandWidget(block.from, block.lineCount - preview),
+        block: true, widget: new ExpandWidget(block.from, block.lineCount - preview, sessionPiece(true)),
       }).range(from, block.to));
     }
     if (terminal) {
@@ -853,16 +964,20 @@ function decorate(
       const editingOutput = output !== undefined && selectionInsideBlock(output, state);
       const open = editingOutput || outputState?.open === true;
       const outputPreview = output && outputState && !editingOutput ? outputPreviewLineCount(output, outputState) : undefined;
+      const commandPiece = sessionPiece(preview === undefined && (!output || !open));
+      decorateSessionLines(decorations, state.doc, block.startLine,
+        preview === undefined ? block.endLine : block.startLine + preview, commandPiece);
       if (output) {
         if (!open || preview !== undefined) {
           decorations.push(Decoration.replace({ block: true }).range(output.from, output.to));
         } else if (editingOutput) {
+          decorateSessionLines(decorations, state.doc, output.startLine, output.endLine, sessionPiece(true));
           for (let line = output.startLine; line <= output.endLine; line++) {
             decorations.push(Decoration.line({ class: 'motto-command-output-source' }).range(state.doc.line(line + 1).from));
           }
         } else decorations.push(Decoration.replace({
           block: true, widget: new OutputWidget(block.from, output, outputPreview,
-            mobile ? toggleWidthClasses : '', state.readOnly || output.unclosed ? undefined : remove),
+            mobile ? toggleWidthClasses : '', state.readOnly || output.unclosed ? undefined : remove, sessionPiece(true)),
         }).range(output.from, output.to));
       }
       const bodyLine = block.startLine + 2;
@@ -901,6 +1016,7 @@ function decorate(
               fallback: {
                 prefix: /^[ \t>]*/u.exec(closing.text)![0],
                 ...(!mobile && canRemoveBlock ? { remove } : {}),
+                sessionPiece: commandPiece,
               },
             }),
         }).range(block.from, block.to));
@@ -993,16 +1109,22 @@ function decorate(
   }
   return {
     decorations: Decoration.set(decorations, true),
+    sessionDecorations: Decoration.set(sessionDecorations, true),
+    sessionFrameColor: sessionStyle.highlight ? sessionHeaderBackgroundCss(sessionStyle) : '',
     commandText: Decoration.set(commandText, true),
     hasCommandWrapOverrides,
   };
 }
 
-export function createEditorHeaders(getSettings: () => MottoSettings, editSession?: EditTerminalSession): {
+export function createEditorHeaders(
+  getSettings: () => MottoSettings, editSession?: EditTerminalSession, renderMarkdown?: RenderSessionMarkdown,
+): {
   extension: Extension; refresh: () => void;
+  refreshSessionTheme: () => void;
   setNoteFolds: (editor: Editor, action: NoteFoldAction, checking: boolean) => boolean;
 } {
   const refresh = StateEffect.define<null>();
+  const changeSessionTheme = StateEffect.define<ColorMode>();
   const views = new Set<EditorView>();
   function readBlocks(livePreview: boolean, source: string): CodeBlock[] {
     if (!livePreview) return [];
@@ -1022,9 +1144,13 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       const ansiEditing = editingAnsiBlocks(blocks, settings, state);
       const commandWraps = new Map<number, boolean>();
       const sessionPrompts = new Map<number, SessionPromptMode>();
+      const foldedSessions = new Set<number>();
+      const mode = colorMode(document);
       return {
-        livePreview, blocks, folds, overrides, outputs, pendingOutputResets: new Set(), sessionPrompts, ansiEditing, commandWraps,
-        ...decorate(blocks, settings, folds, state, outputs, ansiEditing, commandWraps, sessionPrompts, remove, getSessionActions),
+        livePreview, blocks, folds, overrides, outputs, pendingOutputResets: new Set(),
+        sessionPrompts, foldedSessions, ansiEditing, commandWraps, mode,
+        ...decorate(blocks, settings, folds, state, outputs, ansiEditing, commandWraps, sessionPrompts, foldedSessions,
+          mode, remove, getSessionActions, renderMarkdown),
       };
     },
     update(previous, transaction) {
@@ -1034,12 +1160,14 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       const bulkAction = transaction.effects.find((effect) => effect.is(changeNoteFolds))?.value;
       const sessionOutput = transaction.effects.find((effect) => effect.is(changeSessionOutputs))?.value;
       const sessionPrompt = transaction.effects.find((effect) => effect.is(changeSessionPrompt))?.value;
-      if (!reparse && transaction.startState.readOnly === transaction.state.readOnly && !bulkAction && !sessionOutput && !sessionPrompt &&
+      const mode = transaction.effects.find((effect) => effect.is(changeSessionTheme))?.value ?? previous.mode;
+      if (!reparse && mode === previous.mode && transaction.startState.readOnly === transaction.state.readOnly &&
+        !bulkAction && !sessionOutput && !sessionPrompt &&
         !transaction.effects.some((effect) =>
-        effect.is(toggleFold) || effect.is(changeOutput) || effect.is(changeCommandWrap)) &&
+        effect.is(toggleFold) || effect.is(toggleSessionFold) || effect.is(changeOutput) || effect.is(changeCommandWrap)) &&
           !(transaction.selection && (previous.folds.size > 0 || previous.outputs.size > 0 ||
             previous.blocks.some((block) => block.language === 'ansi' || isHippoBlock(block) ||
-              (block.terminal && (block.terminal.multi || block.lineCount > 1 ||
+              (block.terminal && (block.terminal.sessionHeader || block.terminal.multi || block.lineCount > 1 ||
                 hasCommandCaret(block, transaction.startState) !== hasCommandCaret(block, transaction.state))))))) return previous;
       const blocks = reparse ? readBlocks(livePreview, transaction.state.doc.toString()) : previous.blocks;
       const settings = getSettings();
@@ -1054,6 +1182,25 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
         const edited = byFrom.get(start);
         return edited?.terminal && edited.to === end ? edited : undefined;
       };
+      const foldedSessions = new Set<number>();
+      if (settings.commandBlocks) {
+        for (const block of previous.blocks) {
+          if (!previous.foldedSessions.has(block.from)) continue;
+          const candidate = mapCommand(block);
+          if (candidate?.terminal?.sessionHeader) foldedSessions.add(candidate.from);
+        }
+      }
+      for (const effect of transaction.effects) {
+        if (effect.is(toggleSessionFold) && byFrom.get(effect.value)?.terminal?.sessionHeader) {
+          if (!foldedSessions.delete(effect.value)) foldedSessions.add(effect.value);
+        }
+      }
+      if (sessionOutput?.expandSession) foldedSessions.delete(sessionOutput.from);
+      for (const from of foldedSessions) {
+        const members = sessionMembers(blocks, from);
+        const end = commandEnd(members[members.length - 1]!, settings);
+        if (selectionInsideRange(transaction.state, from + 1, end)) foldedSessions.delete(from);
+      }
       const sessionPrompts = new Map<number, SessionPromptMode>();
       if (previous.sessionPrompts.size > 0) {
         for (const block of previous.blocks) {
@@ -1174,25 +1321,52 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       }
       const ansiEditing = editingAnsiBlocks(blocks, settings, transaction.state, mappedAnsiEditing);
       return {
-        livePreview, blocks, folds, overrides, outputs, pendingOutputResets, sessionPrompts, ansiEditing, commandWraps,
-        ...decorate(blocks, settings, folds, transaction.state, outputs, ansiEditing, commandWraps, sessionPrompts, remove, getSessionActions),
+        livePreview, blocks, folds, overrides, outputs, pendingOutputResets, sessionPrompts, foldedSessions, ansiEditing, commandWraps, mode,
+        ...decorate(blocks, settings, folds, transaction.state, outputs, ansiEditing, commandWraps, sessionPrompts, foldedSessions,
+          mode, remove, getSessionActions, renderMarkdown),
       };
     },
     provide: (field) => [
+      // The authored header must win over Obsidian's native callout replacement for the same range.
+      Prec.highest(EditorView.decorations.from(field, (value) => value.sessionDecorations)),
       EditorView.decorations.from(field, (value) => value.decorations),
       // Keep command text containers outside syntax marks, including in older CodeMirror hosts.
       Prec.lowest((EditorView.outerDecorations ?? EditorView.decorations).from(field, (value) => value.commandText)),
-      EditorView.editorAttributes.from(field, (value) => value.hasCommandWrapOverrides
-        ? { class: 'motto-command-wrap-overrides' } : {}),
+      EditorView.editorAttributes.from(field, ({ hasCommandWrapOverrides, sessionFrameColor }) => ({
+        ...(hasCommandWrapOverrides ? { class: 'motto-command-wrap-overrides' } : {}),
+        ...(sessionFrameColor ? { style: `--motto-session-frame-color: ${sessionFrameColor}` } : {}),
+      })),
     ],
   });
+  function moveIntoSessionHeader(view: EditorView, key: 'ArrowDown' | 'ArrowUp' | 'ArrowLeft' | 'ArrowRight'): boolean {
+    const { state } = view;
+    const selection = state.selection.main;
+    const { sessionDecorations } = state.field(field);
+    if (state.readOnly || view.composing || !selection.empty || state.selection.ranges.length !== 1 ||
+        !sessionDecorations.size) return false;
+    const { head } = key === 'ArrowDown' || key === 'ArrowUp'
+      ? view.moveVertically(selection, key === 'ArrowDown')
+      : view.moveByChar(selection, (key === 'ArrowRight') === (view.textDirection === Direction.LTR));
+    let anchor: number | undefined;
+    sessionDecorations.between(Math.min(head, selection.head), Math.max(head, selection.head), (from, to, decoration) => {
+      // Caret motion can skip a replaced callout; enter its source instead.
+      if (!(decoration.spec.widget instanceof SessionMenuWidget)) return;
+      if (selection.head < from && head >= from) anchor = Math.min(anchor ?? from, from);
+      if (selection.head > to && head <= to) anchor = Math.max(anchor ?? to, to);
+    });
+    if (anchor === undefined) return false;
+    view.dispatch({ selection: { anchor }, scrollIntoView: true, userEvent: 'select' });
+    return true;
+  }
+
   function getSessionActions(view: EditorView, from: number): SessionMenuActions | undefined {
     const snapshot = view.state.doc;
     const file = view.state.field(editorInfoField, false)?.file;
     const path = file?.path ?? '';
-    const { blocks } = view.state.field(field);
+    const { blocks, foldedSessions } = view.state.field(field);
     const members = sessionMembers(blocks, from);
     if (members.length === 0) return;
+    const content = members[0]?.terminal?.sessionHeader;
     const commands = sessionCommandCopies(members, terminalContinuationMatcher(getSettings().terminalContinuationPatterns));
     const run = (action: () => void) => {
       const current = sessionMembers(view.state.field(field).blocks, from);
@@ -1251,10 +1425,10 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
     return {
       hasOutputs: members.some((block) => block.terminal?.output),
       hasCommands: commands.length > 0,
-      changeOutputs: (action) => run(() => {
+      changeOutputs: (action, options) => run(() => {
         const affected = members.find((block) => hidesEditingOutput(block, view.state, action));
         view.dispatch({
-          effects: preserveScroll(view, changeSessionOutputs.of({ from, action })),
+          effects: preserveScroll(view, changeSessionOutputs.of({ from, action, expandSession: options?.expandSession === true })),
           ...(affected ? { selection: { anchor: affected.from } } : {}),
         });
       }),
@@ -1268,6 +1442,16 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
       }),
       ...(!view.state.readOnly ? { writePrompt } : {}),
       ...(editBoundaries && !view.state.readOnly ? { editBoundaries } : {}),
+      ...(content ? {
+        toggleFold: () => run(() => {
+          const end = commandEnd(members[members.length - 1]!, getSettings());
+          const moveCaret = !foldedSessions.has(from) && selectionInsideRange(view.state, from + 1, end);
+          view.dispatch({
+            effects: preserveScroll(view, toggleSessionFold.of(from)),
+            ...(moveCaret ? { selection: { anchor: from } } : {}),
+          });
+        }),
+      } : {}),
       copyCommands: () => run(() => { void copyCode(view.dom.ownerDocument, commands.join('\n')); }),
     };
   }
@@ -1315,25 +1499,30 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
         };
       }),
       Prec.high(EditorView.domEventHandlers({ paste: (event, view) => pasteAnsi(event, view, getSettings()) })),
-      Prec.high(keymap.of([{
-        key: 'Mod-a',
-        run(view) {
-          const { state } = view;
-          const { livePreview, blocks } = state.field(field);
-          if (!livePreview || state.selection.ranges.length !== 1) return false;
-          const selection = state.selection.main;
-          for (const block of blocks) {
-            if (block.lineCount === 0) continue;
-            const from = state.doc.line(block.startLine + 2).from;
-            const to = state.doc.line(block.startLine + block.lineCount + 1).to;
-            if (from === to || selection.from < from || selection.to > to) continue;
-            if (selection.from === from && selection.to === to) return false;
-            view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' });
-            return true;
-          }
-          return false;
+      Prec.high(keymap.of([
+        ...(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'] as const).map((key) => ({
+          key, run: (view: EditorView) => moveIntoSessionHeader(view, key),
+        })),
+        {
+          key: 'Mod-a',
+          run(view) {
+            const { state } = view;
+            const { livePreview, blocks } = state.field(field);
+            if (!livePreview || state.selection.ranges.length !== 1) return false;
+            const selection = state.selection.main;
+            for (const block of blocks) {
+              if (block.lineCount === 0) continue;
+              const from = state.doc.line(block.startLine + 2).from;
+              const to = state.doc.line(block.startLine + block.lineCount + 1).to;
+              if (from === to || selection.from < from || selection.to > to) continue;
+              if (selection.from === from && selection.to === to) return false;
+              view.dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' });
+              return true;
+            }
+            return false;
+          },
         },
-      }])),
+      ])),
       ViewPlugin.define((view) => {
         views.add(view);
         const promptWidths = observePromptWidths(view);
@@ -1405,6 +1594,15 @@ export function createEditorHeaders(getSettings: () => MottoSettings, editSessio
     ],
     refresh: () => {
       for (const view of views) view.dispatch({ effects: refresh.of(null) });
+    },
+    refreshSessionTheme: () => {
+      for (const view of views) {
+        const mode = colorMode(view.dom.ownerDocument);
+        if (mode !== view.state.field(field).mode) view.dispatch({ effects: changeSessionTheme.of(mode) });
+        for (const host of view.contentDOM.querySelectorAll<HTMLElement>('[data-motto-session-from]')) {
+          editorSessionMenus.get(host)?.refreshContrast();
+        }
+      }
     },
     setNoteFolds: (editor, action, checking) => {
       const view = [...views].find((candidate) => candidate.state.field(editorInfoField, false)?.editor === editor);
