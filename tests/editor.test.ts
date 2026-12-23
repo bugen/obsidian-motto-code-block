@@ -135,8 +135,14 @@ describe('authored session headers in Live Preview', () => {
       update: (_, transaction) => nativePreview(transaction.state),
       provide: (field) => EditorView.decorations.from(field),
     });
-    const { view } = fixture(true, doc, DEFAULT_SETTINGS, undefined, [nativeField]);
+    const { view, updateSettings } = fixture(true, doc, DEFAULT_SETTINGS, undefined, [nativeField]);
     const title = () => view.contentDOM.querySelector('.motto-session-note-title')?.textContent;
+    const header = view.contentDOM.querySelector('.motto-session-note-header')!;
+    const shortcuts = header.querySelector<HTMLElement>('.motto-session-shortcuts')!;
+    expect(shortcuts.hidden).toBe(false);
+    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'above' });
+    expect(view.contentDOM.querySelector('.motto-session-note-header')).toBe(header);
+    expect(shortcuts.hidden).toBe(false);
     expect(title()).toBe('Working tree');
     expect(view.contentDOM.querySelector('.callout')).toBeNull();
     const titleElement = view.contentDOM.querySelector<HTMLElement>('.motto-session-note-title')!;
@@ -1010,31 +1016,25 @@ describe('live preview headers', () => {
       expect(view.scrollDOM.querySelector('.motto-session-gutter')).toBeNull();
       expect(bar().querySelector('.motto-session-menu')).not.toBeNull();
       expect(getComputedStyle(bar()).justifyContent).toBe('flex-end');
-      expect(bar().querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(true);
+      expect(bar().querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(false);
       const label = bar().querySelector('.motto-session-label')!;
       updateSettings({ ...above, sessionLabel: 'Terminal history' });
       expect(label.textContent).toBe('Terminal history');
       paneWidth = 543;
       await measure();
       expect(placement()).toBe(false);
-      updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
-      await measure();
-      expect(placement()).toBe(false);
-      expect(view.scrollDOM.querySelector('.motto-session-gutter')).toBeNull();
-      expect(getComputedStyle(bar()).display).toBe('flex');
-      expect(bar().querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(false);
     } finally {
       Reflect.deleteProperty(document.documentElement, 'clientWidth');
       style.remove();
     }
   });
 
-  it('offers bulk output shortcuts in the session header and keeps prompt choices in its menu', () => {
+  it('offers bulk output shortcuts above the block and keeps prompt choices in the session menu', () => {
     const doc = [
       '```sh cmd multi user:demo prompt-display:inline', 'ls', 'pwd', '```', '```ansi', 'one', '```',
       '```sh cmd user:demo prompt-display:inline', 'id', '```', '```ansi', 'two', '```',
     ].join('\n');
-    const { view, updateSettings } = fixture(true, doc, { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' });
+    const { view, updateSettings } = fixture(true, doc, { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'above' });
     view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
     const bar = view.contentDOM.querySelector('.motto-session-bar')!;
     expect(bar.querySelector('.motto-session-count')?.textContent).toBe('3 commands');
@@ -1049,7 +1049,7 @@ describe('live preview headers', () => {
     expect(open.querySelector('.motto-output-icon-light svg')?.getAttribute('data-icon')).toBe('chevrons-up-down');
     open.focus();
     const settings = parseSettings({
-      sessionMenuDisplay: 'header',
+      sessionMenuDisplay: 'above',
       sessionOutputToggleIcons: { light: 'book', dark: 'hippo' },
     });
     updateSettings(settings);

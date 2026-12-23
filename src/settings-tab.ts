@@ -235,8 +235,8 @@ export class MottoSettingsTab extends PluginSettingTab {
   private addSessionSettings(parent: HTMLElement): void {
     const noCommands = () => !this.motto.settings.commandBlocks;
     this.addChoice(parent, 'sessionMenuDisplay', 'Session menu display',
-      'For sessions without an authored header in Reading view and for all sessions in Live Preview. Compact uses the right margin when there is room. Above block keeps the menu above the first block. Header adds a label and quick actions.',
-      SESSION_MENU_DISPLAYS, { compact: 'Compact', above: 'Above block', header: 'Header' }, noCommands);
+      'For sessions without an authored header. Compact uses the right margin when there is room. Above block keeps the menu and output shortcuts above the first block.',
+      SESSION_MENU_DISPLAYS, { compact: 'Compact', above: 'Above block' }, noCommands);
     this.addSessionLabel(parent, noCommands);
     this.addThemeGroup(parent, (group, mode, refresh) => this.addSessionMenuColors(group, mode, refresh));
     this.addThemeGroup(parent, (group, mode, refresh) => this.addSessionOutputToggleIcon(group, mode, refresh));

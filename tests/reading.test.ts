@@ -71,7 +71,7 @@ describe('authored session headers in Reading view', () => {
   ].join('\n');
 
   it('replaces its source callout and folds late-mounted commands without altering paired output state', async () => {
-    const { renderer, context, children } = fixture(source);
+    const { renderer, context, children, updateSettings } = fixture(source);
     const callout = document.createElement('div');
     callout.className = 'callout';
     callout.dataset.callout = 'info';
@@ -85,6 +85,11 @@ describe('authored session headers in Reading view', () => {
     await renderer.process(first.section, context);
     await renderer.process(output.section, context);
     const header = first.section.querySelector<HTMLElement>('.motto-session-note-header')!;
+    const shortcuts = header.querySelector<HTMLElement>('.motto-session-shortcuts')!;
+    expect(shortcuts.hidden).toBe(false);
+    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'above' });
+    expect(first.section.querySelector('.motto-session-note-header')).toBe(header);
+    expect(shortcuts.hidden).toBe(false);
     const command = first.section.querySelector('.motto-command-view')!;
     expect(header.nextElementSibling).toBe(command);
     expect(callout.classList.contains('motto-session-source-hidden')).toBe(true);
@@ -591,7 +596,7 @@ describe('reading mode headers', () => {
     expect(last.section.querySelector('.motto-command-context')).toBeNull();
   });
 
-  it('switches between the gutter, always above the first block, and full header', async () => {
+  it('shows output shortcuts in Above block but not in Compact', async () => {
     const { renderer, context, updateSettings } = fixture('```bash cmd user:demo\npwd\n```\n```bash cmd\nls\n```');
     const pane = document.body.createDiv();
     pane.className = 'markdown-preview-view';
@@ -642,24 +647,18 @@ describe('reading mode headers', () => {
     expect(button.closest('.motto-session-menu-side')).toBeNull();
     expect(label.textContent).toBe(sessionLabel);
     expect(label.childElementCount).toBe(0);
-    expect(bar.querySelector<HTMLElement>('.motto-session-shortcuts')?.hidden).toBe(true);
     width.mockReturnValue(647);
     await renderer.process(first.section, context);
     expect(button.closest('.motto-session-menu-side')).toBeNull();
 
-    updateSettings({ ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header', sessionLabel });
     expect(bar.querySelector('.motto-session-menu')).toBe(button);
-    expect(button.closest('.motto-session-menu-side')).toBeNull();
-    expect(label.textContent).toBe(sessionLabel);
-    const sessionIcon = bar.querySelector<HTMLElement>('.motto-terminal-icon')!;
-    const blockIcon = first.section.querySelector<HTMLElement>('.motto-command-header .motto-terminal-icon')!;
-    expect(sessionIcon.style.maskImage).toBe(blockIcon.style.maskImage);
-    expect(sessionIcon.hidden).toBe(false);
+    expect(bar.classList.contains('motto-session-note-header')).toBe(false);
+    expect(bar.querySelector('.motto-terminal-icon')).toBeNull();
     const shortcuts = bar.querySelector<HTMLElement>('.motto-session-shortcuts')!;
     expect(shortcuts.hidden).toBe(false);
     expect(shortcuts.querySelectorAll('button:disabled')).toHaveLength(2);
     updateSettings(parseSettings({
-      sessionMenuDisplay: 'header',
+      sessionMenuDisplay: 'above',
       sessionLabel: '',
       sessionOutputToggleIcons: { light: 'monitor', dark: 'chevron' },
       outputToggleStyles: { light: { icon: 'book', reverseIcons: true }, dark: { icon: 'hippo' } },
@@ -673,7 +672,7 @@ describe('reading mode headers', () => {
   });
 
   it('updates and clears the colors of the existing session menu while it is open', async () => {
-    const settings = { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'header' } as const;
+    const settings = { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'above' } as const;
     const { renderer, context, updateSettings } = fixture('```bash cmd\npwd\n```\n```bash cmd\nls\n```', settings);
     const first = block('pwd', 'bash');
     await renderer.process(first.section, context);
@@ -702,7 +701,7 @@ describe('reading mode headers', () => {
       '```bash cmd\nwhoami\n```',
       '```ansi expand\ndemo\n```',
       '```bash cmd\nid\n```',
-    ].join('\n'));
+    ].join('\n'), { ...DEFAULT_SETTINGS, sessionMenuDisplay: 'above' });
     const pane = document.body.createDiv();
     pane.className = 'markdown-preview-view';
     const split = document.body.createDiv();
@@ -729,7 +728,10 @@ describe('reading mode headers', () => {
     };
     const output = ({ section }: typeof first) => section.querySelector<HTMLElement>('.motto-command-output:not([hidden])');
     expect(first.section.querySelector('.motto-session-bar + .motto-header')).not.toBeNull();
-    action('Open all outputs');
+    const shortcut = (label: string) => first.section.querySelector<HTMLButtonElement>(
+      `.motto-session-shortcuts:not([hidden]) button[aria-label="${label}"]`,
+    )!.click();
+    shortcut('Open all outputs');
     expect(output(firstOutput)?.textContent).toContain('/home/demo');
     expect(output(splitOutput)).toBeNull();
     pane.append(last.section, lastOutput.section);
@@ -737,7 +739,7 @@ describe('reading mode headers', () => {
     await renderer.process(last.section, context);
     expect(output(lastOutput)?.textContent).toContain('two');
     expect(last.section.querySelector('.motto-header')?.getAttribute('data-fold-state')).toBe('expanded');
-    action('Close all outputs');
+    shortcut('Close all outputs');
     expect(output(firstOutput)).toBeNull();
     expect(output(lastOutput)).toBeNull();
     expect(output(otherOutput)?.textContent).toContain('demo');

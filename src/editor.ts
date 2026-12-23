@@ -246,7 +246,8 @@ class SessionMenuWidget extends WidgetType {
   }
 
   private sameSession(other: SessionMenuWidget): boolean {
-    return this.from === other.from && this.presentation.display === other.presentation.display &&
+    return this.from === other.from &&
+      (this.presentation.header !== undefined || this.presentation.display === other.presentation.display) &&
       this.presentation.commandCount === other.presentation.commandCount &&
       this.presentation.hasOutputs === other.presentation.hasOutputs && this.getActions === other.getActions &&
       Boolean(this.presentation.header) === Boolean(other.presentation.header);
@@ -881,7 +882,7 @@ function decorate(
       const content = terminal.sessionHeader;
       const folded = foldedSessions.has(block.from);
       const presentation = {
-        display: content ? 'header' as const : settings.sessionMenuDisplay,
+        display: settings.sessionMenuDisplay,
         label: settings.sessionLabel,
         commandCount: sessionCommandCopies(members, continuation).length,
         hasOutputs: members.some((member) => member.terminal?.output),

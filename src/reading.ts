@@ -250,7 +250,7 @@ export class ReadingHeaders {
     const mode = colorMode(pre.ownerDocument);
     const markdown = this.renderMarkdown;
     const presentation = {
-      display: content ? 'header' as const : settings.sessionMenuDisplay,
+      display: settings.sessionMenuDisplay,
       label: settings.sessionLabel,
       commandCount: sessionCommandCopies(members, terminalContinuationMatcher(settings.terminalContinuationPatterns)).length,
       hasOutputs: members.some((block) => block.terminal?.output),

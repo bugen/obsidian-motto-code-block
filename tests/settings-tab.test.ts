@@ -97,10 +97,10 @@ describe('settings tab', () => {
     const { row, change, saved } = fixture(true);
     const select = row('Session menu display').querySelector('select')!;
     expect(select.value).toBe('compact');
+    expect([...select.options].map((option) => [option.value, option.textContent]))
+      .toEqual([['compact', 'Compact'], ['above', 'Above block']]);
     change('Session menu display', 'above');
     await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionMenuDisplay).toBe('above'); });
-    change('Session menu display', 'header');
-    await vi.waitFor(() => { expect(saved[saved.length - 1]?.sessionMenuDisplay).toBe('header'); });
     change('Command blocks', false);
     await vi.waitFor(() => { expect(select.disabled).toBe(true); });
   });

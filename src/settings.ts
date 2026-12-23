@@ -11,7 +11,7 @@ export const FOLD_STATES = ['expanded', 'folded', 'partial'] as const;
 export const OUTPUT_TOGGLE_ICONS = ['eye', 'monitor', 'expand', 'book', 'chevron', 'hippo'] as const;
 export const SESSION_OUTPUT_TOGGLE_ICONS = [...OUTPUT_TOGGLE_ICONS, 'none'] as const;
 export const COMMAND_SPACING_MODES = ['small', 'middle', 'large'] as const;
-export const SESSION_MENU_DISPLAYS = ['compact', 'above', 'header'] as const;
+export const SESSION_MENU_DISPLAYS = ['compact', 'above'] as const;
 export const SESSION_MENU_COLOR_FIELDS = ['background', 'stroke'] as const;
 export const SESSION_HEADER_CONTEXTS = ['icons', 'prompt'] as const;
 export const SESSION_HEADER_BACKGROUNDS = ['panel', 'note', 'code', 'note-accent', 'code-accent', 'custom'] as const;
@@ -492,7 +492,8 @@ export function parseSettings(data: unknown): MottoSettings {
     else console.warn('[Motto Code Block] Invalid setting "commandSpacing"; using its default.');
   }
   if ('sessionMenuDisplay' in data) {
-    if (isChoice(data.sessionMenuDisplay, SESSION_MENU_DISPLAYS)) settings.sessionMenuDisplay = data.sessionMenuDisplay;
+    if (data.sessionMenuDisplay === 'header') settings.sessionMenuDisplay = 'above';
+    else if (isChoice(data.sessionMenuDisplay, SESSION_MENU_DISPLAYS)) settings.sessionMenuDisplay = data.sessionMenuDisplay;
     else console.warn('[Motto Code Block] Invalid setting "sessionMenuDisplay"; using its default.');
   }
   if ('sessionLabel' in data) {

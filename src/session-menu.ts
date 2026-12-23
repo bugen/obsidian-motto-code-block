@@ -60,7 +60,6 @@ type EditorGutter = Pick<EditorView, 'scrollDOM' | 'scaleX' | 'scaleY' | 'reques
 
 export class SessionMenu {
   readonly element: HTMLDivElement;
-  private readonly terminalIcon: HTMLSpanElement;
   private readonly label: HTMLElement;
   private readonly count: HTMLSpanElement;
   private readonly controls: HTMLSpanElement;
@@ -92,8 +91,6 @@ export class SessionMenu {
     element.setAttribute('aria-label', 'Terminal session');
     const heading = element.createSpan();
     heading.className = 'motto-session-heading';
-    this.terminalIcon = createTerminalIcon(document);
-    heading.append(this.terminalIcon);
     this.label = heading.createEl('strong');
     this.label.className = 'motto-session-label';
     this.count = heading.createSpan();
@@ -116,11 +113,11 @@ export class SessionMenu {
     this.update(presentation);
   }
 
-  update({ display, label, commandCount, hasOutputs, colors, outputToggleIcons, header }: SessionMenuPresentation): void {
+  update({ display: preference, label, commandCount, hasOutputs, colors, outputToggleIcons, header }: SessionMenuPresentation): void {
+    const display = header ? 'authored' : preference;
     if (this.element.dataset.display !== display) this.menu?.hide();
     this.element.dataset.display = display;
-    this.terminalIcon.hidden = display !== 'header';
-    this.shortcuts.hidden = display !== 'header';
+    this.shortcuts.hidden = display === 'compact';
     if (this.label.textContent !== label) this.label.textContent = label;
     this.label.hidden = label.trim() === '';
     const countLabel = `${commandCount} ${commandCount === 1 ? 'command' : 'commands'}`;

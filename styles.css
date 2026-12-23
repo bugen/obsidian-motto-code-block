@@ -829,18 +829,10 @@ body.theme-dark .motto-output-wide-dark {
 .markdown-source-view.mod-cm6 .cm-content > .motto-session-bar:not([hidden]) { display: flex; }
 
 .motto-session-bar[hidden],
-.motto-session-bar :is(.motto-terminal-icon, .motto-session-label)[hidden],
+.motto-session-bar .motto-session-label[hidden],
 .motto-session-shortcuts[hidden] { display: none; }
 body:not(.theme-dark) .motto-session-no-shortcuts-light,
 body.theme-dark .motto-session-no-shortcuts-dark { display: none; }
-.motto-session-bar[data-display="header"] {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  padding-inline: 8px 4px;
-  border-block-end: 1px solid var(--background-modifier-border);
-  border-radius: var(--code-radius, 6px) var(--code-radius, 6px) 0 0;
-  background: var(--background-secondary);
-}
 .motto-session-heading, .motto-session-controls, .motto-session-shortcuts {
   display: flex;
   align-items: center;
@@ -848,13 +840,8 @@ body.theme-dark .motto-session-no-shortcuts-dark { display: none; }
 }
 .motto-session-heading { flex-wrap: wrap; }
 .motto-session-label { min-width: 0; overflow-wrap: anywhere; }
-.motto-session-bar[data-display="header"] .motto-session-controls { margin-inline-start: auto; }
-.motto-session-bar .motto-terminal-icon {
-  --motto-header-icon-size: 18px;
-  --motto-terminal-color: var(--interactive-accent);
-}
 .motto-session-count { color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); }
-.motto-session-bar:not([data-display="header"]) .motto-session-label:not([hidden]) + .motto-session-count::before {
+.motto-session-heading > .motto-session-label:not([hidden]) + .motto-session-count::before {
   content: "\00b7";
   margin-inline-end: 6px;
 }
@@ -879,7 +866,7 @@ body.theme-dark .motto-session-controls > button.motto-session-menu {
   --motto-session-menu-hover-tint: white;
 }
 .motto-session-controls > button.motto-session-menu svg.svg-icon { width: 18px; height: 18px; }
-.motto-session-bar[data-display="header"] .motto-session-menu {
+.motto-session-bar.motto-session-note-header .motto-session-menu {
   --motto-session-menu-default-background: var(--background-primary);
 }
 .motto-session-controls > button.motto-session-menu:is(:hover, [aria-expanded="true"]) {
@@ -908,7 +895,7 @@ body.theme-dark .motto-session-controls > button.motto-session-menu {
 .markdown-source-view.mod-cm6 .cm-content > .motto-session-bar:not(.motto-session-menu-side) + .motto-header {
   margin-block-start: 0;
 }
-.motto-session-bar[data-display="header"] + :is(.motto-header, .motto-command-view, .motto-command-start, .motto-command-empty-line) {
+.motto-session-bar.motto-session-note-header + :is(.motto-header, .motto-command-view, .motto-command-start, .motto-command-empty-line) {
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
@@ -924,6 +911,10 @@ body.theme-dark .motto-session-controls > button.motto-session-menu {
   --motto-session-context-host: var(--code-function, var(--color-orange));
   --motto-session-context-cwd: var(--code-value, var(--color-cyan));
 }
+.motto-session-bar.motto-session-note-header {
+  border-block-end: 1px solid var(--background-modifier-border);
+  border-radius: var(--code-radius, 6px) var(--code-radius, 6px) 0 0;
+}
 .motto-session-bar.motto-session-note-header,
 .markdown-source-view.mod-cm6 .cm-content > .motto-session-note-header:not([hidden]) {
   display: flow-root;
@@ -935,7 +926,7 @@ body.theme-dark .motto-session-controls > button.motto-session-menu {
   position: relative;
   z-index: 1;
   float: inline-end;
-  margin-inline-start: 8px;
+  margin-inline-start: auto;
 }
 .motto-session-note-header .motto-session-shortcuts > button.motto-command-button {
   color: var(--motto-session-ink-muted, var(--text-muted));

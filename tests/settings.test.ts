@@ -8,8 +8,9 @@ describe('saved settings', () => {
   it('defaults the session menu to compact and validates the saved display', () => {
     expect(parseSettings({}).sessionMenuDisplay).toBe('compact');
     expect(parseSettings({ sessionMenuDisplay: 'above' }).sessionMenuDisplay).toBe('above');
-    expect(parseSettings({ sessionMenuDisplay: 'header' }).sessionMenuDisplay).toBe('header');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(parseSettings({ sessionMenuDisplay: 'header' }).sessionMenuDisplay).toBe('above');
+    expect(warn).not.toHaveBeenCalled();
     expect(parseSettings({ sessionMenuDisplay: 'inline' }).sessionMenuDisplay).toBe('compact');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('"sessionMenuDisplay"'));
   });
