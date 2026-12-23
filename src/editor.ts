@@ -14,6 +14,7 @@ import { HippoBlockView } from './hippo-block';
 import { sameFarm } from './hippo-farm';
 import { colorMode, createEl } from './dom';
 import { forcesPromptHeader, SessionMenu, withSessionPrompt, type SessionMenuActions, type SessionMenuPresentation, type SessionOutputAction, type SessionPromptMode } from './session-menu';
+import { sessionHeaderTemplate } from './session-header';
 import type { RenderSessionMarkdown } from './session-header-view';
 import { noteSessionReplacement, sessionForNote, type EditTerminalSession } from './terminal-session';
 import { terminalContinuationMatcher } from './terminal-continuation';
@@ -1365,8 +1366,10 @@ export function createEditorHeaders(
     const path = file?.path ?? '';
     const { blocks, foldedSessions } = view.state.field(field);
     const members = sessionMembers(blocks, from);
-    if (members.length === 0) return;
-    const content = members[0]?.terminal?.sessionHeader;
+    const first = members[0];
+    if (!first?.terminal) return;
+    const terminal = first.terminal;
+    const content = terminal.sessionHeader;
     const commands = sessionCommandCopies(members, terminalContinuationMatcher(getSettings().terminalContinuationPatterns));
     const run = (action: () => void) => {
       const current = sessionMembers(view.state.field(field).blocks, from);
@@ -1377,6 +1380,33 @@ export function createEditorHeaders(
       }
       action();
     };
+    const addHeader = () => run(() => {
+      if (view.state.readOnly) {
+        new Notice('Motto Code Block: This note is read-only.');
+        return;
+      }
+      const info = first.infoRange;
+      const fence = info && /(?:`{3,}|~{3,})[ \t]*$/u.exec(snapshot.sliceString(from, info.from));
+      if (!fence) {
+        new Notice('Motto Code Block: Could not add a session header. Check the first opening fence.');
+        return;
+      }
+      const prefix = snapshot.sliceString(from, from + fence.index);
+      // Continue Markdown containers without repeating an opening list marker.
+      const indent = prefix.replace(/[^ \t>]/g, ' ');
+      const line = snapshot.lineAt(from);
+      const separate = prefix === indent && line.number > 1 && snapshot.line(line.number - 1).text.trim() !== '';
+      const [title, ...body] = sessionHeaderTemplate(terminal);
+      view.dispatch({
+        changes: { from, to: from + prefix.length, insert: Text.of([
+          ...(separate ? [indent.trimEnd()] : []), prefix + title, ...body.map((row) => indent + row), indent,
+        ]) },
+        selection: { anchor: from + (separate ? indent.trimEnd().length + 1 : 0) + prefix.length + title.length },
+        scrollIntoView: true,
+        userEvent: 'input',
+      });
+      view.focus();
+    });
     const writePrompt = (mode: SessionPromptMode) => run(() => {
       if (view.state.readOnly) {
         new Notice('Motto Code Block: This note is read-only.');
@@ -1441,6 +1471,7 @@ export function createEditorHeaders(
         view.dispatch({ effects: preserveScroll(view, changeSessionPrompt.of({ from, mode })) });
       }),
       ...(!view.state.readOnly ? { writePrompt } : {}),
+      ...(!content && !view.state.readOnly ? { addHeader } : {}),
       ...(editBoundaries && !view.state.readOnly ? { editBoundaries } : {}),
       ...(content ? {
         toggleFold: () => run(() => {

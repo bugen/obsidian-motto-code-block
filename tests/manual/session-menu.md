@@ -10,6 +10,8 @@
 
 ## Check an authored session header
 
+In Live Preview, open **Terminal session actions** on a session without an authored header and choose **Add session header**. Check that the callout is inserted immediately above the first Command Block, the caret is ready to type the title, and only the user, host, and directory known for the first block are filled in. Enter a title and move the caret away to see the rendered header. Check that the action is no longer offered for that session and is not offered in Reading view or a read-only note.
+
 Paste this into a note. Leave the callout, Command Blocks, and their paired output adjacent, with no blank lines between them.
 
 ````markdown

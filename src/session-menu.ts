@@ -31,6 +31,7 @@ export interface SessionMenuActions {
   changeWrap(wrap: boolean): void;
   changePrompt(mode: SessionPromptMode): void;
   writePrompt?(mode: SessionPromptMode): void;
+  addHeader?(): void;
   editBoundaries?(): void;
   copyCommands(): void;
   toggleFold?(): void;
@@ -325,12 +326,17 @@ export class SessionMenu {
     menu.addItem((item) => item.setTitle('Unwrap all commands').setDisabled(!actions.hasCommands)
       .onClick(run(() => actions.changeWrap(false))));
     menu.addSeparator();
+    const addHeader = actions.addHeader?.bind(actions);
+    if (addHeader) {
+      menu.addItem((item) => item.setTitle('Add session header').setIcon('plus')
+        .onClick(() => { menu.hide(); addHeader(); }));
+    }
     const edit = actions.editBoundaries?.bind(actions);
     if (edit) {
       menu.addItem((item) => item.setTitle(EDIT_SESSION_BOUNDARIES_LABEL).setIcon('pencil')
         .onClick(() => { menu.hide(); edit(); }));
-      menu.addSeparator();
     }
+    if (addHeader || edit) menu.addSeparator();
     menu.addItem((item) => item.setTitle('Copy all commands').setIcon('copy').setDisabled(!actions.hasCommands)
       .onClick(run(() => actions.copyCommands())));
     const document = button.ownerDocument;

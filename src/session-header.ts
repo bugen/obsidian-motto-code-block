@@ -1,3 +1,5 @@
+import type { TerminalContext } from './codeblock';
+
 const annotationAliases = [
   ['note', 'note'], ['abstract', 'abstract'], ['summary', 'abstract'], ['tldr', 'abstract'],
   ['info', 'info'], ['todo', 'todo'], ['tip', 'tip'], ['hint', 'tip'], ['important', 'tip'],
@@ -24,6 +26,15 @@ export interface SessionHeader {
   tags: string[];
   parameters: { key: string; value: string }[];
   annotations: { label: string; type: AnnotationType; text: string }[];
+}
+
+export function sessionHeaderTemplate({ user, host, cwd }: TerminalContext): [title: string, ...body: string[]] {
+  const body = ['>'];
+  for (const [label, raw] of [['User', user], ['Host', host], ['Directory', cwd]] as const) {
+    const value = raw?.trim();
+    if (value) body.push(`> - ${label}: ${label === 'Directory' && !value.includes('`') ? `\`${value}\`` : value}`);
+  }
+  return ['> [!Note] ', ...body];
 }
 
 export function parseSessionHeader(source: string, startLine: number, quoteDepth: number): SessionHeader | undefined {

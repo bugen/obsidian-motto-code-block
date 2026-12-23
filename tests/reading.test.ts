@@ -854,7 +854,9 @@ describe('reading mode headers', () => {
     };
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
     first.section.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
-    expect(Menu.active!.items.map(({ title }) => title)).not.toContain('Edit session boundaries');
+    const titles = Menu.active!.items.map(({ title }) => title);
+    expect(titles).not.toContain('Edit session boundaries');
+    expect(titles).not.toContain('Add session header');
     Menu.active!.choose('Copy all commands');
     expect(write).toHaveBeenCalledExactlyOnceWith('printf \\\n  hello\nGet-Location');
     action('Prompt: Hide');

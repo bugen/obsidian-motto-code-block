@@ -68,6 +68,54 @@ describe('authored session headers in Live Preview', () => {
     }
   };
 
+  it('inserts a session header with metadata from the first prompt and focuses its title for editing', () => {
+    const command = '```sh cmd prompt:"alex@localhost:/project$"\npwd\n```';
+    const doc = `${intro}${command}\n\`\`\`sh cmd user:other\nls\n\`\`\``;
+    const { view } = fixture(true, doc);
+    chooseSession(view, 'Add session header');
+    const title = '> [!Note] ';
+    const anchor = intro.length + title.length;
+    expect(view.state.doc.toString()).toBe(
+      `${intro}${title}\n>\n> - User: alex\n> - Host: localhost\n> - Directory: \`/project\`\n${doc.slice(intro.length)}`,
+    );
+    expect(view.state.selection.main).toMatchObject({ anchor, head: anchor });
+    expect(view.hasFocus).toBe(true);
+    expect(view.contentDOM.querySelector('.motto-session-note-header')).toBeNull();
+
+    view.dispatch({ changes: { from: anchor, insert: 'Working tree' }, selection: { anchor: 0 } });
+    expect(view.contentDOM.querySelector('.motto-session-note-title')?.textContent).toBe('Working tree');
+    expect(view.contentDOM.querySelector('.motto-session-context-cwd')?.textContent).toBe('/project');
+    view.contentDOM.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+    expect(Menu.active!.items.some(({ title }) => title === 'Add session header')).toBe(false);
+  });
+
+  it.each([
+    {
+      label: 'after another callout',
+      doc: `> [!Warning] Keep this\n${first}\n${second}`,
+      expected: `> [!Warning] Keep this\n\n> [!Note] \n>\n${first}\n${second}`,
+    },
+    {
+      label: 'inside a list item',
+      doc: `- ${`${first}\n${second}`.replaceAll('\n', '\n  ')}`,
+      expected: `- > [!Note] \n  >\n  ${`${first}\n${second}`.replaceAll('\n', '\n  ')}`,
+    },
+  ])('inserts a separate header without inventing fields $label', ({ doc, expected }) => {
+    const { view } = fixture(true, doc);
+    chooseSession(view, 'Add session header');
+    expect(view.state.doc.toString()).toBe(expected);
+    expect(view.state.selection.main.head).toBe(expected.indexOf('[!Note] ') + '[!Note] '.length);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    const header = view.contentDOM.querySelector('.motto-session-note-header');
+    expect(header?.querySelector('button.motto-session-count')?.textContent).toBe('2 commands');
+  });
+
+  it('does not offer to insert a header in a read-only session', () => {
+    const { view } = fixture(true, `${intro}${first}\n${second}`, DEFAULT_SETTINGS, undefined, [EditorState.readOnly.of(true)]);
+    view.contentDOM.querySelector<HTMLButtonElement>('.motto-session-menu')!.click();
+    expect(Menu.active!.items.some(({ title }) => title === 'Add session header')).toBe(false);
+  });
+
   it('edits the title or description on click, restores the preview on exit, and respects a blank separator', () => {
     const start = intro.length + callout.length;
     const doc = `${intro}${callout}${first}\n${second}`;
